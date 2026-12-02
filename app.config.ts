@@ -1,0 +1,52 @@
+/**
+ * Expo configuration. Everything that changes per app comes from
+ * src/core/theme/brand.ts; the deep-link scheme reuses the reverse-domain
+ * bundle id, never a generic one like myapp://.
+ *
+ * @author Juan David Romero
+ * @version 1.0.0
+ */
+
+import type { ConfigContext, ExpoConfig } from 'expo/config';
+
+import { brand } from './src/core/theme/brand.ts';
+
+export default ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: brand.appName,
+  slug: brand.slug,
+  version: '1.0.0',
+  orientation: 'portrait',
+  icon: './assets/icon.png',
+  userInterfaceStyle: 'light',
+  scheme: brand.bundleId,
+  ios: {
+    supportsTablet: true,
+    bundleIdentifier: brand.bundleId,
+  },
+  android: {
+    package: brand.bundleId,
+    adaptiveIcon: {
+      backgroundColor: brand.androidIconBackground,
+      foregroundImage: './assets/android-icon-foreground.png',
+      backgroundImage: './assets/android-icon-background.png',
+      monochromeImage: './assets/android-icon-monochrome.png',
+    },
+    predictiveBackGestureEnabled: false,
+  },
+  plugins: [
+    'expo-router',
+    'expo-secure-store',
+    // Cifra la base local (SQLCipher); sin esto la app se niega a abrirla en lugar de guardar en claro.
+    ['expo-sqlite', { useSQLCipher: true }],
+    [
+      'expo-splash-screen',
+      {
+        image: './assets/splash-icon.png',
+        imageWidth: 200,
+        resizeMode: 'contain',
+        backgroundColor: brand.splashBackground,
+      },
+    ],
+  ],
+});
