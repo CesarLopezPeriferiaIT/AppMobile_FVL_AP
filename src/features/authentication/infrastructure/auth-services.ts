@@ -48,6 +48,7 @@ import { createSyncStatusChannel } from '../application/sync-status-channel';
 import type { SyncStatus } from '../domain/auth-types';
 import { EMAIL_CODE_POLICY } from '../domain/email-code-policy';
 import { securityPolicy, type SecurityPolicy } from '../domain/security-policy';
+import { createApSessionClient } from './ap-session-client';
 import { createCredentialsAuthRepository } from './credentials-auth-repository';
 import { cryptoPinHasher } from './crypto-pin-hasher';
 import { createDocumentInstallationMarker } from './document-installation-marker';
@@ -70,6 +71,7 @@ export type AuthServices = {
   readonly subscribeSyncStatus: ReturnType<typeof createSyncStatusChannel>['subscribe'];
   // Cliente con Bearer, X-API-Key y renovación ante 401, para las features que llamen al backend.
   readonly httpClient: AxiosInstance;
+  readonly loadApSession: ReturnType<typeof createApSessionClient>;
   // Renueva la sesión si hace falta y publica el resultado en el canal de sincronización.
   readonly syncSession: (current: SyncStatus) => Promise<SessionSyncOutcome>;
   // Ejecuta la tarea al volver la red o la app a primer plano (con espera mínima); devuelve cómo desuscribirse.
@@ -215,6 +217,7 @@ export const createAuthServices = (deps: AuthServicesDeps): AuthServices => {
     signOut: signOut(endDeps),
     subscribeSyncStatus: syncChannel.subscribe,
     httpClient,
+    loadApSession: createApSessionClient(httpClient, refresh),
     syncSession,
     onSyncTrigger: (task) =>
       startThrottledSync({

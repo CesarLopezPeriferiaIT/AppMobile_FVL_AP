@@ -1,0 +1,27 @@
+import type { Capture, ScreenId } from './visit';
+
+export interface VisitOperation {
+  readonly schemaVersion: 1;
+  readonly opId: string;
+  readonly visitId: string;
+  readonly type: 'CREATE_VISIT' | 'RECORD_EVENTS';
+  readonly baseVersion: string | null;
+  readonly payload: {
+    readonly episodeId: string;
+    readonly openedAt: string;
+    readonly screenId: ScreenId;
+    readonly fields: Capture;
+    readonly ruleSetId: string;
+    readonly eventType?: string;
+    readonly provenance?: { readonly evaluatedAt: string; readonly ruleIds: readonly string[] };
+  };
+}
+
+export interface VisitReceipt {
+  readonly opId: string;
+  readonly visitId: string;
+  readonly state: 'APLICADA';
+  readonly resultVersion: string;
+  readonly receiptId?: string;
+  readonly acknowledgedAt?: string;
+}

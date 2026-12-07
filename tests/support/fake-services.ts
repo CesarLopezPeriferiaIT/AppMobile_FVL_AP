@@ -22,6 +22,7 @@ export const fakeServices = (overrides: Partial<AuthServices> = {}): AuthService
   signOut: jest.fn(async () => ({ kind: 'signed-out' as const, revocation: Promise.resolve() })),
   subscribeSyncStatus: jest.fn(() => () => undefined),
   httpClient: create(),
+  loadApSession: jest.fn(async () => ({ kind: 'unavailable' as const })),
   syncSession: jest.fn(async () => 'skipped' as const),
   onSyncTrigger: jest.fn(() => () => undefined),
   syncOutbox: jest.fn(async () => null),

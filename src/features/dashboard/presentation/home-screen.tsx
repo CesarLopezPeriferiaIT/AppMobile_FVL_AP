@@ -7,6 +7,7 @@
  */
 
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useCallback, useState, type ReactElement } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Snackbar, Text } from 'react-native-paper';
@@ -106,7 +107,7 @@ export const HomeScreen = (): ReactElement => {
 
         <Button
           mode="contained"
-          onPress={showUpcoming}
+          onPress={() => router.push('/atencion-parto/new')}
           icon={({ color }) => (
             <MaterialCommunityIcons
               name="plus-circle-outline"
@@ -124,6 +125,7 @@ export const HomeScreen = (): ReactElement => {
         >
           Nuevo Paciente
         </Button>
+        <Button testID="ap-open-visits" onPress={() => router.push('/atencion-parto')}>Atención al parto · Visitas</Button>
       </ScrollView>
       <Snackbar
         visible={isNoticeVisible}

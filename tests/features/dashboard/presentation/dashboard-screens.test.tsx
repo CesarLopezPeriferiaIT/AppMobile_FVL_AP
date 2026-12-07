@@ -7,6 +7,7 @@
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
+import { router } from 'expo-router';
 import type { ReactElement } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -70,12 +71,22 @@ describe('HomeScreen', () => {
   it.each([
     'Botón de emergencia, Emergencia Hemorragia Anteparto',
     'Botón de emergencia, Emergencia Prolapso de Cordón',
-    'Nuevo paciente',
   ])('shows a brief "Próximamente" notice when pressing %s', async (label) => {
     await renderScreen(<HomeScreen />);
     expect(screen.queryByText('Próximamente')).toBeNull();
     await fireEvent.press(screen.getByLabelText(label));
     expect(screen.getByText('Próximamente')).toBeTruthy();
+  });
+
+  it('opens the new AP visit from the existing patient entry', async () => {
+    const push = jest.spyOn(router, 'push').mockImplementation(() => undefined);
+    try {
+      await renderScreen(<HomeScreen />);
+      await fireEvent.press(screen.getByLabelText('Nuevo paciente'));
+      expect(push).toHaveBeenCalledWith('/atencion-parto/new');
+    } finally {
+      push.mockRestore();
+    }
   });
 
   it('keeps nothing of the previous dashboard', async () => {

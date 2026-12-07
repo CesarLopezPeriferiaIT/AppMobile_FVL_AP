@@ -58,6 +58,7 @@ export default function RootLayout(): ReactElement {
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Protected guard={isRouteAllowed(status, '/dashboard')}>
             <Stack.Screen name="dashboard" />
+            <Stack.Screen name="atencion-parto" />
           </Stack.Protected>
           <Stack.Protected guard={isRouteAllowed(status, '/email-sign-in')}>
             <Stack.Screen name="email-sign-in" />

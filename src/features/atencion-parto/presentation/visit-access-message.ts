@@ -1,0 +1,22 @@
+const messages: Readonly<Record<string, string>> = {
+  AP_REAUTH_REQUIRED: 'Vuelve a iniciar sesión para acceder a Atención al Parto.',
+  AP_OFFLINE_PERMIT_INVALID: 'No se pudo verificar el permiso de trabajo sin conexión. Conéctate e inicia sesión de nuevo.',
+  AP_ACCESS_DENIED: 'No fue posible validar el acceso de tu sesión a Atención al Parto. Inicia sesión de nuevo o solicita ayuda.',
+  AP_INSTALLATION_REVOKED: 'Este dispositivo ya no está autorizado. Contacta con soporte.',
+  AP_SESSION_UNAVAILABLE: 'No se pudo verificar el acceso a Atención al Parto. Revisa tu conexión.',
+  AP_RULES_MISSING: 'No hay reglas clínicas publicadas para el contexto actual.',
+  AP_RULES_UNAVAILABLE: 'No se pudo consultar el servicio de reglas clínicas.',
+  AP_CONTENTS_MISSING: 'No hay contenidos publicados para el contexto actual.',
+  AP_CONTENTS_UNAVAILABLE: 'No se pudo consultar el catálogo de contenidos.',
+  AP_RESOURCE_TRUST_UNAVAILABLE: 'La verificación de reglas y contenidos clínicos está pendiente.',
+  AP_RESOURCE_SCOPE_INVALID: 'Los recursos disponibles no corresponden al contexto vigente.',
+  AP_RULES_INVALID: 'La referencia de reglas clínicas no es válida para el contexto vigente.',
+  AP_CONTENTS_INVALID: 'El catálogo de contenidos no es válido para el contexto vigente.',
+  AP_RULES_OUTSIDE_VALIDITY: 'Las reglas publicadas están fuera de su vigencia.',
+  AP_CONTENTS_OUTSIDE_VALIDITY: 'El catálogo publicado está fuera de su vigencia.',
+};
+
+export function visitAccessMessage(error: unknown): string {
+  return (error instanceof Error ? messages[error.message] : undefined) ??
+    'Se requiere conexión, identidad válida y reglas y contenidos clínicos autorizados.';
+}

@@ -1,0 +1,277 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fireEvent, render, screen, cleanup } from '@testing-library/react-native';
+import { VisitStepForm } from '../../../../src/features/atencion-parto/presentation/visit-step-form';
+import { createRulesAdapter } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
+import { createVisitRepository } from '../../../../src/features/atencion-parto/infrastructure/sqlite-visit-repository';
+import { visitMigrations } from '../../../../src/features/atencion-parto/infrastructure/migrations';
+import { saveVisitStep } from '../../../../src/features/atencion-parto/application/save-visit-step';
+import {
+  closeVisitLocally,
+  markVisitClosePending,
+} from '../../../../src/features/atencion-parto/application/visit-lifecycle';
+import { resumeVisit } from '../../../../src/features/atencion-parto/application/resume-visit';
+import type { SqlDatabase } from '../../../../src/features/offline/infrastructure/sql-database';
+import type { Visit, Capture } from '../../../../src/features/atencion-parto/domain/visit';
+
+// Local integration only: real forms, motor and SQLite; no native encryption or institutional identity.
+const now = () => '2026-12-03T12:00:00Z';
+const rules = createRulesAdapter('AP-base-1.3.0', now);
+const eligible = {
+  eg_semanas: 38,
+  eg_dias: 2,
+  embarazo_gemelar: false,
+  cesarea_previa: false,
+  presentacion: 'Cefálica',
+};
+const admission = {
+  fecha_nacimiento: '2000-05-10',
+  fecha_ingreso: now(),
+  gestaciones: 1,
+  partos: 0,
+  cesareas: 0,
+  abortos: 0,
+};
+const vitals = {
+  tas: 120,
+  tad: 80,
+  fc_materna: 80,
+  fr: 18,
+  temperatura: 37,
+  spo2: 98,
+  peso_kg: 70,
+  talla_cm: 160,
+};
+const fetal = {
+  fcf: 140,
+  variabilidad: 'Normal',
+  aceleraciones: 'Presentes',
+  desaceleraciones: 'Ninguna',
+  categoria_fetal: 'I',
+};
+const triage = { sangrado_tamizaje: false, prolapso_tamizaje: false };
+const gyn = { contracciones_10: 3, duracion_contracciones: 40, dilatacion: 4 };
+const selectionFields = new Set([
+  'presentacion', 'categoria_fetal', 'variabilidad', 'aceleraciones', 'desaceleraciones',
+  'membranas',
+]);
+
+function open(path: string) {
+  const sqlite = new DatabaseSync(path);
+  sqlite.exec('PRAGMA foreign_keys=ON');
+  const database: SqlDatabase = {
+    exec: async (sql) => {
+      sqlite.exec(sql);
+    },
+    run: async (sql, params = []) => ({
+      changes: Number(sqlite.prepare(sql).run(...params).changes),
+    }),
+    all: async <T,>(sql: string, params: readonly (string | number | null)[] = []) =>
+      sqlite.prepare(sql).all(...params) as T[],
+    first: async <T,>(sql: string, params: readonly (string | number | null)[] = []) =>
+      (sqlite.prepare(sql).get(...params) as T | undefined) ?? null,
+    transaction: async (work) => {
+      sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        await work();
+        sqlite.exec('COMMIT');
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    close: async () => {
+      sqlite.close();
+    },
+  };
+  return { sqlite, repository: createVisitRepository(database) };
+}
+
+it('HU-01/02/04/05 captures through real forms and HU-03 resumes after closing and reopening a SQLite file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fvl-hu-integration-'));
+  const path = join(dir, 'visits.sqlite');
+  let connection = open(path);
+  let operation = 0;
+  let visit: Visit = {
+    id: 'fixture-visit',
+    episodeId: 'fixture-episode',
+    subject: 'fixture-user',
+    siteId: 'fixture-site',
+    ruleSetId: rules.ruleSetId,
+    openedAt: now(),
+    updatedAt: now(),
+    screen: 'P-01',
+    revision: 0,
+    fields: {},
+    eligible: null,
+    completed: false,
+    closed: false,
+    serverVersion: null,
+  };
+  try {
+    for (const sql of visitMigrations[0]!.statements) connection.sqlite.exec(sql);
+    for (const input of [eligible, admission, vitals, fetal, triage, gyn]) {
+      const save = jest.fn(async (fields: Capture) => {
+        const result = await saveVisitStep(
+          connection.repository,
+          rules,
+          visit,
+          fields,
+          () => `fixture-op-${++operation}`,
+          now,
+        );
+        expect(result.kind).toBe('saved');
+        if (result.kind === 'saved') visit = result.visit;
+      });
+      await render(
+        <VisitStepForm screen={visit.screen} initial={visit.fields} busy={false} onSave={save} />,
+      );
+      for (const [name, value] of Object.entries(input)) {
+        if (typeof value === 'boolean' || selectionFields.has(name))
+          await fireEvent.press(screen.getByTestId(`ap-${name}-${String(value)}`));
+        else await fireEvent.changeText(screen.getByTestId(`ap-${name}-input`), String(value));
+      }
+      await fireEvent.press(screen.getByTestId('ap-save-step'));
+      expect(save).toHaveBeenCalledTimes(1);
+      await cleanup();
+      const pending = await connection.repository.nextOperation();
+      await connection.repository.close();
+      connection = open(path);
+      expect(await connection.repository.nextOperation()).toEqual(pending);
+      expect(await resumeVisit(connection.repository, visit.id)).toEqual(visit);
+    }
+    expect(visit).toMatchObject({
+      revision: 6,
+      screen: 'P-04',
+      completed: true,
+      closed: false,
+      eligible: true,
+    });
+    expect(visit.fields).toMatchObject({
+      ...eligible, ...admission, ...vitals, ...fetal, ...triage, ...gyn,
+      edad_anios: 26, paridad: 'Nulípara', tipo_paciente: 'Embarazada',
+      tamizaje: 'Ambos negativos',
+    });
+    expect(await connection.repository.list()).toHaveLength(1);
+    expect(
+      connection.sqlite.prepare('SELECT COUNT(*) AS count FROM ap_operation').get(),
+    ).toMatchObject({ count: 6 });
+    // A server-confirmed closed visit must leave the active list and cannot resume.
+    const closed = { ...visit, closed: true };
+    connection.sqlite
+      .prepare('UPDATE ap_visit SET closed = 1, body = ? WHERE id = ?')
+      .run(JSON.stringify(closed), visit.id);
+    expect(await connection.repository.list()).toEqual([]);
+    await expect(resumeVisit(connection.repository, visit.id)).rejects.toThrow('VISIT_UNAVAILABLE');
+  } finally {
+    await cleanup();
+    await connection.repository.close();
+    rmSync(dir, { recursive: true });
+  }
+}, 30_000);
+
+it('HU-03 persists a pending closure across SQLite reopen and closes locally as unknown', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fvl-hu-closure-'));
+  const path = join(dir, 'visits.sqlite');
+  let connection = open(path);
+  const visit: Visit = {
+    id: 'closure-visit', episodeId: 'closure-episode', subject: 'fixture-user',
+    siteId: 'fixture-site', ruleSetId: rules.ruleSetId, openedAt: now(), updatedAt: now(),
+    screen: 'P-04', revision: 0, fields: { eg_semanas: 38, eg_dias: 2 },
+    eligible: true, completed: true, closed: false, serverVersion: null,
+  };
+  try {
+    for (const sql of visitMigrations[0]!.statements) connection.sqlite.exec(sql);
+    await connection.repository.save(visit, {
+      schemaVersion: 1, opId: 'closure-create-op', visitId: visit.id, type: 'CREATE_VISIT',
+      baseVersion: null,
+      payload: { episodeId: visit.episodeId, openedAt: visit.openedAt, screenId: 'P-04', fields: visit.fields, ruleSetId: visit.ruleSetId },
+    }, 0);
+    const pending = await markVisitClosePending(connection.repository, visit, () => 'closure-pending-op', now);
+    expect(pending.closePending).toBe(true);
+    await connection.repository.close();
+    connection = open(path);
+    const restored = await resumeVisit(connection.repository, visit.id);
+    expect(restored.closePending).toBe(true);
+    expect(restored.fields.cierre_pendiente).toBe(true);
+    const closed = await closeVisitLocally(
+      connection.repository, restored, { kind: 'unknown' }, () => 'closure-final-op', now,
+    );
+    expect(closed).toMatchObject({ closed: true, closePending: false });
+    expect(closed.fields).toMatchObject({ desenlace: 'Se desconoce', visita_cerrada: true });
+    expect(await connection.repository.list()).toEqual([]);
+    expect(connection.sqlite.prepare('SELECT COUNT(*) AS count FROM ap_operation').get()).toMatchObject({ count: 3 });
+  } finally {
+    await connection.repository.close();
+    rmSync(dir, { recursive: true });
+  }
+}, 30_000);
+
+it('HU-01 closes a noneligible intake as No elegible and excludes it from active visits', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fvl-hu-noeligible-'));
+  const path = join(dir, 'visits.sqlite');
+  const connection = open(path);
+  let operation = 0;
+  const visit: Visit = {
+    id: 'noeligible-visit', episodeId: 'noeligible-episode', subject: 'fixture-user',
+    siteId: 'fixture-site', ruleSetId: rules.ruleSetId, openedAt: now(), updatedAt: now(),
+    screen: 'P-01', revision: 0, fields: {}, eligible: null, completed: false,
+    closed: false, serverVersion: null,
+  };
+  try {
+    for (const sql of visitMigrations[0]!.statements) connection.sqlite.exec(sql);
+    const saved = await saveVisitStep(
+      connection.repository, rules, visit,
+      { ...eligible, eg_semanas: 36, eg_dias: 6 },
+      () => `noeligible-op-${++operation}`, now,
+    );
+    expect(saved.kind).toBe('saved');
+    if (saved.kind !== 'saved') return;
+    expect(saved.visit).toMatchObject({ eligible: false, completed: true });
+    const closed = await closeVisitLocally(
+      connection.repository, saved.visit, { kind: 'not-eligible' },
+      () => `noeligible-op-${++operation}`, now,
+    );
+    expect(closed.fields.desenlace).toBe('No elegible');
+    expect(await connection.repository.list()).toEqual([]);
+  } finally {
+    await connection.repository.close();
+    rmSync(dir, { recursive: true });
+  }
+}, 30_000);
+
+it.each([
+  [{ ...eligible, eg_semanas: 37, eg_dias: 0 }, true],
+  [{ ...eligible, eg_semanas: 36, eg_dias: 6 }, false],
+  [{ ...eligible, cesarea_previa: true }, false],
+  [{ ...eligible, presentacion: 'Podálica' }, false],
+  [{ ...eligible, presentacion: 'Transversa' }, false],
+] as const)('HU-01 preserves boundary eligibility for %j', (input, expected) => {
+  expect(rules.evaluate('P-01', input).eligible).toBe(expected);
+});
+
+it('HU-04 accepts the explicit missing-equipment exceptions', () => {
+  expect(
+    rules.evaluate('P-03', {
+      ...vitals,
+      spo2: null,
+      sin_pulsioximetro: true,
+      peso_kg: null,
+      talla_cm: null,
+      peso_talla_no_disponibles: true,
+    }).errors,
+  ).toEqual([]);
+});
+
+it.each([
+  ['P-01', { ...eligible, eg_semanas: null }],
+  ['P-02', { ...admission, fecha_nacimiento: '2099-01-01' }],
+  ['P-03', { ...vitals, spo2: null }],
+  ['P-03', { ...vitals, tas: 80, tad: 90 }],
+  ['P-04', { ...gyn, contracciones_10: 9 }],
+  ['P-04', { ...gyn, dilatacion: null }],
+] as const)('rejects invalid capture on %s before persistence', (step, input) => {
+  expect(rules.evaluate(step, input).errors.length).toBeGreaterThan(0);
+});

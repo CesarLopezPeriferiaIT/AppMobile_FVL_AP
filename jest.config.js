@@ -7,8 +7,14 @@
  * @version 1.0.0
  */
 
+const expoPreset = require('jest-expo/jest-preset');
+
 module.exports = {
   preset: 'jest-expo',
+  transformIgnorePatterns: expoPreset.transformIgnorePatterns.map((pattern) =>
+    pattern.replace('|native-base|', '|@noble/|native-base|'),
+  ),
+  modulePaths: ['<rootDir>/node_modules'],
   testMatch: ['<rootDir>/tests/**/*.test.ts?(x)'],
   collectCoverageFrom: [
     'src/core/**/*.{ts,tsx}',
@@ -19,6 +25,6 @@ module.exports = {
     '!src/core/theme/**',
   ],
   coverageThreshold: {
-    global: { statements: 80, branches: 80, functions: 80, lines: 80 },
+    global: { statements: 80, branches: 90, functions: 80, lines: 90 },
   },
 };

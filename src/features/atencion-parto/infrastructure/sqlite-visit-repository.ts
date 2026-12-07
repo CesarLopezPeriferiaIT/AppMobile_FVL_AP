@@ -1,0 +1,180 @@
+import type { SqlDatabase } from '../../offline/infrastructure/sql-database';
+import type { VisitRepository } from '../application/ports';
+import type { Visit } from '../domain/visit';
+import type { VisitOperation, VisitReceipt } from '../domain/sync-contract';
+
+/**
+ * Imports a former site-scoped database into the account partition without
+ * removing the source. The import marker and rows commit together, so an app
+ * restart cannot leave a half-imported queue.
+ */
+export async function importLegacyVisitPartition(
+  source: SqlDatabase,
+  destination: SqlDatabase,
+  sourceName: string,
+  importedAt: string,
+): Promise<void> {
+  const existing = await destination.first<{ source_database: string }>(
+    'SELECT source_database FROM ap_scope_import WHERE source_database = ?',
+    [sourceName],
+  );
+  if (existing) return;
+
+  const visits = await source.all<{
+    id: string; revision: number; updated_at: string; closed: number; body: string;
+  }>('SELECT id, revision, updated_at, closed, body FROM ap_visit ORDER BY updated_at, id');
+  const operations = await source.all<{
+    op_id: string; visit_id: string; body: string; sent: number;
+    receipt: string | null; protected_request: string | null;
+  }>(
+    'SELECT op_id, visit_id, body, sent, receipt, protected_request FROM ap_operation ORDER BY sequence',
+  );
+  await destination.transaction(async () => {
+    for (const visit of visits) {
+      await destination.run(
+        'INSERT OR IGNORE INTO ap_visit(id, revision, updated_at, closed, body) VALUES(?, ?, ?, ?, ?)',
+        [visit.id, visit.revision, visit.updated_at, visit.closed, visit.body],
+      );
+    }
+    for (const operation of operations) {
+      await destination.run(
+        'INSERT OR IGNORE INTO ap_operation(op_id, visit_id, body, sent, receipt, protected_request) VALUES(?, ?, ?, ?, ?, ?)',
+        [operation.op_id, operation.visit_id, operation.body, operation.sent, operation.receipt, operation.protected_request],
+      );
+    }
+    await destination.run(
+      'INSERT INTO ap_scope_import(source_database, imported_at) VALUES(?, ?)',
+      [sourceName, importedAt],
+    );
+  });
+}
+
+export function createVisitRepository(database: SqlDatabase): VisitRepository & {
+  prepareRequest(opId: string, protect: () => Promise<string>): Promise<string>;
+} {
+  // All reads and writes share the same queue to prevent interleaving transactions.
+  let tail: Promise<unknown> = Promise.resolve();
+  const serial = <T>(work: () => Promise<T>): Promise<T> => {
+    const result = tail.then(work);
+    tail = result.catch(() => undefined);
+    return result;
+  };
+  const read = async (id: string): Promise<Visit | null> => {
+    const row = await database.first<{ body: string }>('SELECT body FROM ap_visit WHERE id = ?', [
+      id,
+    ]);
+    return row ? (JSON.parse(row.body) as Visit) : null;
+  };
+  return {
+    list: () =>
+      serial(async () =>
+        (
+          await database.all<{ body: string }>(
+            'SELECT body FROM ap_visit WHERE closed = 0 ORDER BY updated_at DESC LIMIT 200',
+          )
+        ).map((row) => JSON.parse(row.body) as Visit),
+      ),
+    get: (id) => serial(() => read(id)),
+    save: (visit, operation, expectedRevision) =>
+      serial(() =>
+        database.transaction(async () => {
+          const previous = await read(visit.id);
+          if ((previous?.revision ?? 0) !== expectedRevision) throw new Error('VISIT_CHANGED');
+          const stored = {
+            ...visit,
+            serverVersion: previous?.serverVersion ?? visit.serverVersion,
+          };
+          await database.run(
+            'INSERT INTO ap_visit(id, revision, updated_at, closed, body) VALUES(?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, updated_at=excluded.updated_at, closed=excluded.closed, body=excluded.body',
+            [
+              visit.id,
+              visit.revision,
+              visit.updatedAt,
+              Number(visit.closed),
+              JSON.stringify(stored),
+            ],
+          );
+          await database.run('INSERT INTO ap_operation(op_id, visit_id, body) VALUES(?, ?, ?)', [
+            operation.opId,
+            visit.id,
+            JSON.stringify(operation),
+          ]);
+        }),
+      ),
+    nextOperation: () =>
+      serial(async () => {
+        let operation: VisitOperation | null = null;
+        await database.transaction(async () => {
+          const row = await database.first<{ body: string; sent: number }>(
+            'SELECT body, sent FROM ap_operation WHERE receipt IS NULL ORDER BY sequence LIMIT 1',
+          );
+          if (!row) return;
+          const pending = JSON.parse(row.body) as VisitOperation;
+          const visit = await read(pending.visitId);
+          if (!visit) throw new Error('VISIT_MISSING');
+          operation = row.sent ? pending : { ...pending, baseVersion: visit.serverVersion };
+          await database.run('UPDATE ap_operation SET body = ?, sent = 1 WHERE op_id = ?', [
+            JSON.stringify(operation),
+            pending.opId,
+          ]);
+        });
+        return operation;
+      }),
+    prepareRequest: (opId, protect) =>
+      serial(async () => {
+        const readPending = () =>
+          database.first<{ protected_request: string | null }>(
+            'SELECT protected_request FROM ap_operation WHERE op_id = ? AND sent = 1 AND receipt IS NULL',
+            [opId],
+          );
+        const pending = await readPending();
+        if (!pending) throw new Error('AP_OPERATION_NOT_PENDING');
+        if (pending.protected_request !== null) return pending.protected_request;
+
+        const body = await protect();
+        if (!body.trim()) throw new Error('AP_INVALID_PROTECTED_REQUEST');
+        const result = await database.run(
+          'UPDATE ap_operation SET protected_request = ? WHERE op_id = ? AND protected_request IS NULL AND sent = 1 AND receipt IS NULL',
+          [body, opId],
+        );
+        if (result.changes === 1) return body;
+        // Si otra conexión preparó la misma operación, prevalece el cuerpo ya guardado.
+        const stored = (await readPending())?.protected_request;
+        if (stored == null) throw new Error('AP_OPERATION_NOT_PENDING');
+        return stored;
+      }),
+    applyReceipt: (receipt: VisitReceipt) =>
+      serial(() =>
+        database.transaction(async () => {
+          const row = await database.first<{
+            visit_id: string;
+            sent: number;
+            receipt: string | null;
+          }>('SELECT visit_id, sent, receipt FROM ap_operation WHERE op_id = ?', [receipt.opId]);
+          if (
+            !row ||
+            row.visit_id !== receipt.visitId ||
+            !row.sent ||
+            receipt.state !== 'APLICADA' ||
+            !receipt.resultVersion
+          )
+            throw new Error('INVALID_RECEIPT');
+          if (row.receipt) {
+            if (row.receipt !== JSON.stringify(receipt)) throw new Error('RECEIPT_CHANGED');
+            return;
+          }
+          const visit = await read(receipt.visitId);
+          if (!visit) throw new Error('VISIT_MISSING');
+          await database.run('UPDATE ap_visit SET body = ? WHERE id = ?', [
+            JSON.stringify({ ...visit, serverVersion: receipt.resultVersion }),
+            visit.id,
+          ]);
+          await database.run('UPDATE ap_operation SET receipt = ? WHERE op_id = ?', [
+            JSON.stringify(receipt),
+            receipt.opId,
+          ]);
+        }),
+      ),
+    close: () => serial(() => database.close()),
+  };
+}
