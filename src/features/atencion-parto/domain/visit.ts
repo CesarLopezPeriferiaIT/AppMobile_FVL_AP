@@ -1,4 +1,5 @@
-export type ScreenId = 'P-01' | 'P-02' | 'P-03' | 'P-04' | 'P-05' | 'P-06' | 'P-09' | 'P-22';
+export type ScreenId =
+  'P-01' | 'P-02' | 'P-03' | 'P-04' | 'P-05' | 'P-06' | 'P-07' | 'P-09' | 'P-22' | 'P-25';
 export type Capture = Readonly<Record<string, string | number | boolean | null>>;
 export interface Visit {
   readonly id: string;
@@ -16,6 +17,7 @@ export interface Visit {
   readonly closed: boolean;
   readonly serverVersion: string | null;
   readonly alerts?: readonly string[];
+  readonly guidance?: readonly string[];
   readonly closePending?: boolean;
 }
 

@@ -2,11 +2,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { Button, Text, TextInput } from 'react-native-paper';
 import type { Capture, ScreenId } from '../domain/visit';
-import {
-  formDefinitions,
-  isFieldRequired,
-  isFieldVisible,
-} from '../infrastructure/rules-adapter';
+import { formDefinitions, isFieldRequired, isFieldVisible } from '../infrastructure/rules-adapter';
 
 export function VisitStepForm({
   screen,
@@ -28,6 +24,18 @@ export function VisitStepForm({
       : initial,
   );
   const definition = formDefinitions.pantallas[screen];
+  const screenNote =
+    screen === 'P-05'
+      ? definition.nota
+          ?.replace(
+            'La categoría la selecciona el profesional. ',
+            'La categoría es de solo lectura y solo se muestra si una regla aprobada puede calcularla. ',
+          )
+          .replace(
+            'Si elige Sin monitoría (solo auscultación), cuente',
+            'Si la evaluación es solo por auscultación, cuente',
+          )
+      : definition.nota;
   function setField(name: string, value: Capture[string]) {
     const next = { ...values, [name]: value };
     if (name === 'peso_no_disponible' && value === true) next.peso_kg = null;
@@ -43,10 +51,23 @@ export function VisitStepForm({
       <Text variant="headlineSmall" accessibilityRole="header">
         {definition.titulo}
       </Text>
-      {definition.nota ? <Text>{definition.nota}</Text> : null}
+      {screenNote ? <Text>{screenNote}</Text> : null}
       {definition.campos.map((name) => {
         const field = formDefinitions.campos[name];
         if (!field || !isFieldVisible(name, values)) return null;
+        if (name === 'categoria_fetal' && (screen === 'P-05' || screen === 'P-07')) {
+          const category = values[name];
+          return (
+            <View key={name} style={{ gap: 4 }}>
+              <Text>{field.etiqueta}</Text>
+              <Text accessibilityLabel={field.etiqueta}>
+                {typeof category === 'string' && category.length > 0
+                  ? category
+                  : 'La categoría se mostrará cuando exista una regla clínica aprobada que pueda calcularla.'}
+              </Text>
+            </View>
+          );
+        }
         const options = field.tipo === 'booleano' ? [true, false] : field.opciones;
         const label = field.unidad ? `${field.etiqueta} (${field.unidad})` : field.etiqueta;
         const required = isFieldRequired(name, screen, values);
@@ -55,7 +76,10 @@ export function VisitStepForm({
             {field.ayuda ? <Text>{field.ayuda}</Text> : null}
             {options ? (
               <>
-                <Text>{label}{required ? ' · Obligatorio' : ' · Opcional'}</Text>
+                <Text>
+                  {label}
+                  {required ? ' · Obligatorio' : ' · Opcional'}
+                </Text>
                 {options.map((option) => (
                   <Button
                     key={String(option)}
@@ -81,14 +105,16 @@ export function VisitStepForm({
                 keyboardType={
                   ['entero', 'decimal'].includes(field.tipo) ? 'decimal-pad' : 'default'
                 }
-                onChangeText={(text) => setField(
-                  name,
-                  text === ''
-                    ? null
-                    : ['entero', 'decimal'].includes(field.tipo)
-                      ? Number(text.replace(',', '.'))
-                      : text,
-                )}
+                onChangeText={(text) =>
+                  setField(
+                    name,
+                    text === ''
+                      ? null
+                      : ['entero', 'decimal'].includes(field.tipo)
+                        ? Number(text.replace(',', '.'))
+                        : text,
+                  )
+                }
               />
             )}
           </View>
@@ -107,14 +133,13 @@ export function VisitStepForm({
       </Button>
       {screen === 'P-01' ? (
         <View style={{ gap: 4 }}>
-          <Button
-            mode="outlined"
-            disabled={true}
-            testID="ap-emergency-entry"
-          >
+          <Button mode="outlined" disabled={true} testID="ap-emergency-entry">
             Emergencia
           </Button>
-          <Text>Este acceso aplica durante el seguimiento del trabajo de parto; no inicia una visita de AP.</Text>
+          <Text>
+            Este acceso aplica durante el seguimiento del trabajo de parto; no inicia una visita de
+            AP.
+          </Text>
         </View>
       ) : null}
     </View>

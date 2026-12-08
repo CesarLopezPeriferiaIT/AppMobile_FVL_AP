@@ -13,6 +13,7 @@ export interface VisitRepository {
 export interface CaptureEvaluation {
   readonly errors: readonly string[];
   readonly alerts: readonly string[];
+  readonly guidance?: readonly string[];
   readonly eligible: boolean | null;
   readonly nextScreen: ScreenId;
   readonly complete: boolean;
