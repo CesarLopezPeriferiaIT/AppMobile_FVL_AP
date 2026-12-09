@@ -72,15 +72,22 @@ export const createHttpCatalogRepository = (http: AxiosInstance): CatalogReposit
   departments: async () =>
     readList(await getJson(http, DEPARTMENTS_PATH), 'departamentos', parseDepartment),
   municipalities: async (departmentCode) => {
-    if (!DEPARTMENT_CODE.test(departmentCode)) {
+    if (departmentCode !== undefined && !DEPARTMENT_CODE.test(departmentCode)) {
       return [];
     }
     const municipalities = readList(
-      await getJson(http, MUNICIPALITIES_PATH, { department: departmentCode }),
+      await getJson(
+        http,
+        MUNICIPALITIES_PATH,
+        departmentCode === undefined ? undefined : { department: departmentCode },
+      ),
       'municipios',
       parseMunicipality,
     );
-    if (municipalities.some((municipality) => municipality.departmentCode !== departmentCode)) {
+    if (
+      departmentCode !== undefined &&
+      municipalities.some((municipality) => municipality.departmentCode !== departmentCode)
+    ) {
       throw invalidResponse();
     }
     return municipalities;

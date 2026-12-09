@@ -13,7 +13,7 @@ import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 're
 import { Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors } from '../../../../core/theme';
+import { colors, designTokens } from '../../../../core/theme';
 import { Notice } from '../../../../shared/components/notice';
 import { AppIcon, PIN_ICON_SIZE } from './auth-branding';
 
@@ -44,7 +44,7 @@ export const PinScreenLayout = ({
         bounces={false}
       >
         <AppIcon size={PIN_ICON_SIZE} />
-        <Text style={styles.title} accessibilityRole="header">
+        <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
           {title}
         </Text>
         {children}
@@ -67,13 +67,13 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     alignItems: 'center',
-    paddingHorizontal: 24,
-    gap: 24,
+    paddingHorizontal: designTokens.space.lg,
+    gap: designTokens.space.lg,
   },
   title: {
     color: colors.authText,
-    fontSize: 24,
-    lineHeight: 30,
+    fontSize: designTokens.typography.headingMobile,
+    lineHeight: 34,
     textAlign: 'center',
   },
   message: {

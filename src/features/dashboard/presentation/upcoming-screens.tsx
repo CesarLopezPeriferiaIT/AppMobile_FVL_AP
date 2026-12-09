@@ -11,7 +11,7 @@ import { Alert, StyleSheet, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors } from '../../../core/theme';
+import { colors, designTokens } from '../../../core/theme';
 import { Notice } from '../../../shared/components/notice';
 import { useLogout } from '../../authentication';
 import { UPCOMING_MESSAGE } from './home-screen';
@@ -85,8 +85,8 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.authBackground,
-    paddingHorizontal: 24,
-    paddingBottom: 24,
+    paddingHorizontal: designTokens.space.lg,
+    paddingBottom: designTokens.space.lg,
   },
   body: {
     flex: 1,
@@ -107,7 +107,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   button: {
-    borderRadius: 26,
+    borderRadius: designTokens.radius.button,
     borderColor: colors.authAction,
   },
   buttonContent: {

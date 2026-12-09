@@ -10,7 +10,7 @@ import type { ReactElement } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
-import { colors } from '../../../../core/theme';
+import { colors, designTokens } from '../../../../core/theme';
 import { remainingAttemptsMessage, WRONG_PIN_TITLE } from '../auth-messages';
 import { PinBoxes, PinPad } from '../components/pin-pad';
 import { PinMessage, PinScreenLayout } from '../components/pin-screen-layout';
@@ -60,17 +60,17 @@ const styles = StyleSheet.create({
   },
   wrongPinTitle: {
     color: colors.authPinError,
-    fontSize: 17,
+    fontSize: designTokens.typography.bodySize,
     textAlign: 'center',
   },
   wrongPinDetail: {
     color: colors.authPinError,
-    fontSize: 13,
+    fontSize: designTokens.typography.secondarySize,
     textAlign: 'center',
   },
   link: {
     color: colors.authAction,
-    fontSize: 14,
+    fontSize: designTokens.typography.labelSize,
     textDecorationLine: 'underline',
   },
   linkButton: {

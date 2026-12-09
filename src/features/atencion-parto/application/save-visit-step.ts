@@ -1,5 +1,6 @@
 import type { VisitRepository, VisitResources } from './ports';
-import type { Capture, Visit } from '../domain/visit';
+import { INTAKE_FLOW } from '../domain/intake-flow';
+import type { Capture, ScreenId, Visit } from '../domain/visit';
 
 export async function saveVisitStep(
   repository: VisitRepository,
@@ -8,11 +9,18 @@ export async function saveVisitStep(
   input: Capture,
   newId: () => string,
   now: () => string,
+  screen: ScreenId = visit.screen,
 ) {
   if (visit.closed || visit.completed) throw new Error('VISIT_NOT_EDITABLE');
+  if (screen !== visit.screen) {
+    if (visit.fields.emergencia_abierta === true) throw new Error('VISIT_STEP_NOT_EDITABLE');
+    const current = INTAKE_FLOW.findIndex((step) => step === visit.screen);
+    const target = INTAKE_FLOW.findIndex((step) => step === screen);
+    if (target < 0 || current < 0 || target >= current) throw new Error('VISIT_STEP_NOT_EDITABLE');
+  }
   if (resources.ruleSetId !== visit.ruleSetId) throw new Error('RULE_VERSION_MISMATCH');
   const capturedFields = { ...visit.fields, ...input };
-  const evaluation = resources.evaluate(visit.screen, capturedFields);
+  const evaluation = resources.evaluate(screen, capturedFields);
   if (evaluation.errors.length) return { kind: 'invalid' as const, evaluation };
   const fields = { ...capturedFields, ...evaluation.derivedFields };
   const updated: Visit = {
@@ -37,7 +45,7 @@ export async function saveVisitStep(
       payload: {
         episodeId: visit.episodeId,
         openedAt: visit.openedAt,
-        screenId: visit.screen,
+        screenId: screen,
         fields: { ...input, ...evaluation.derivedFields },
         ruleSetId: visit.ruleSetId,
         eventType: 'AP_STEP_SAVED',

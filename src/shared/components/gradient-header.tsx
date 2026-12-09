@@ -11,7 +11,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { headerGradient } from '../../core/theme';
+import { designTokens, headerGradient } from '../../core/theme';
 
 export type GradientHeaderProps = {
   readonly children: ReactNode;
@@ -39,8 +39,8 @@ export const GradientHeader = ({
 
 const styles = StyleSheet.create({
   header: {
-    paddingHorizontal: 24,
-    borderBottomLeftRadius: 32,
-    borderBottomRightRadius: 32,
+    paddingHorizontal: designTokens.space.lg,
+    borderBottomLeftRadius: designTokens.radius.card,
+    borderBottomRightRadius: designTokens.radius.card,
   },
 });

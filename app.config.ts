@@ -37,6 +37,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     'expo-router',
     'expo-secure-store',
+    '@react-native-community/datetimepicker',
     // Cifra la base local (SQLCipher); sin esto la app se niega a abrirla en lugar de guardar en claro.
     ['expo-sqlite', { useSQLCipher: true }],
     [

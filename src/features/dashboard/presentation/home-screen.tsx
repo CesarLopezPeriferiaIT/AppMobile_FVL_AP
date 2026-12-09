@@ -13,17 +13,17 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Snackbar, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { brand, colors } from '../../../core/theme';
+import { brand, colors, designTokens } from '../../../core/theme';
 import { AppIcon, ReauthBanner } from '../../authentication';
 import { OutboxStatusPanel } from '../../offline';
 
 export const UPCOMING_MESSAGE = 'Próximamente';
 const NOTICE_DURATION_MS = 2000;
 
-const MENU_BUTTON_HEIGHT = 50;
-const MENU_ICON_SIZE = 24;
-const MENU_LABEL_SIZE = 18;
-const EMERGENCY_BUTTONS_GAP = 16;
+const MENU_BUTTON_HEIGHT = designTokens.control.minHeight;
+const MENU_ICON_SIZE = 20;
+const MENU_LABEL_SIZE = designTokens.typography.bodySize;
+const EMERGENCY_BUTTONS_GAP = designTokens.space.sm;
 
 type MenuIcon = (color: string) => ReactElement;
 
@@ -53,9 +53,9 @@ const EmergencyButton = ({
     mode="contained"
     onPress={onPress}
     icon={({ color }) => icon(color)}
-    buttonColor={colors.authError}
+    buttonColor={colors.critical}
     textColor={colors.authOnAction}
-    style={styles.button}
+    style={styles.emergencyButton}
     contentStyle={styles.buttonContent}
     labelStyle={styles.buttonLabel}
     accessibilityRole="button"
@@ -75,17 +75,23 @@ export const HomeScreen = (): ReactElement => {
   return (
     <View style={styles.root}>
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + 24 }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: insets.top + designTokens.space.lg },
+        ]}
         bounces={false}
       >
-        <Text style={styles.title} accessibilityRole="header">
-          {brand.title}
-        </Text>
-        <View style={styles.logo}>
-          <AppIcon />
+        <View style={styles.brandHeader}>
+          <View style={styles.brandCopy}>
+            <Text style={styles.eyebrow}>FUNDACIÓN VALLE DEL LILI</Text>
+            <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
+              {brand.title}
+            </Text>
+          </View>
+          <AppIcon size={64} />
         </View>
 
-        <View style={styles.emergency}>
+        <View style={styles.emergencyCard}>
           <Text style={styles.question}>¿Necesita ayuda de emergencia?</Text>
           <Text style={styles.hint}>Solo oprime el botón</Text>
           <View style={styles.emergencyButtons}>
@@ -115,7 +121,7 @@ export const HomeScreen = (): ReactElement => {
               color={color}
             />
           )}
-          buttonColor={colors.authAction}
+          buttonColor={colors.primary}
           textColor={colors.authOnAction}
           style={styles.button}
           contentStyle={styles.buttonContent}
@@ -125,7 +131,16 @@ export const HomeScreen = (): ReactElement => {
         >
           Nuevo Paciente
         </Button>
-        <Button testID="ap-open-visits" onPress={() => router.push('/atencion-parto')}>Atención al parto · Visitas</Button>
+        <Button
+          mode="outlined"
+          testID="ap-open-visits"
+          onPress={() => router.push('/atencion-parto')}
+          textColor={colors.primary}
+          style={styles.visitsButton}
+          contentStyle={styles.buttonContent}
+        >
+          Atención al parto · Visitas
+        </Button>
       </ScrollView>
       <Snackbar
         visible={isNoticeVisible}
@@ -142,51 +157,69 @@ export const HomeScreen = (): ReactElement => {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: colors.authBackground,
+    backgroundColor: colors.background,
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingBottom: 16,
-    gap: 16,
+    paddingHorizontal: designTokens.space.lg,
+    paddingBottom: designTokens.space.lg,
+    gap: designTokens.space.md,
+  },
+  brandHeader: {
+    minHeight: 76,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: designTokens.space.md,
+  },
+  brandCopy: { flex: 1, minWidth: 0, gap: designTokens.space.xxs },
+  eyebrow: {
+    color: colors.muted,
+    fontSize: designTokens.typography.secondarySize,
+    letterSpacing: 0.8,
+    fontWeight: '700',
   },
   title: {
-    color: colors.authAction,
-    fontSize: 32,
-    lineHeight: 40,
-    fontWeight: '700',
-    textAlign: 'center',
+    color: colors.primary,
+    fontSize: designTokens.typography.headingMobile,
+    lineHeight: 34,
+    fontWeight: '600',
   },
-  logo: {
-    alignItems: 'center',
-  },
-  emergency: {
-    flex: 1,
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 24,
+  emergencyCard: {
+    gap: designTokens.space.xs,
+    padding: designTokens.space.md,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: designTokens.radius.card,
   },
   question: {
-    color: colors.authText,
-    fontSize: 22,
-    lineHeight: 30,
+    color: colors.text,
+    fontSize: 20,
+    lineHeight: 27,
     fontWeight: '700',
-    textAlign: 'center',
   },
   hint: {
-    color: colors.authPlaceholder,
-    fontSize: 15,
-    textAlign: 'center',
-    marginBottom: 8,
+    color: colors.muted,
+    fontSize: designTokens.typography.bodySize,
+    marginBottom: designTokens.space.xxs,
   },
   emergencyButtons: {
     gap: EMERGENCY_BUTTONS_GAP,
   },
   banners: {
-    gap: 12,
+    gap: designTokens.space.sm,
   },
   button: {
-    borderRadius: 26,
+    borderRadius: designTokens.radius.button,
+  },
+  emergencyButton: {
+    borderRadius: designTokens.radius.button,
+    margin: 0,
+  },
+  visitsButton: {
+    borderRadius: designTokens.radius.button,
+    borderColor: colors.border,
   },
   buttonContent: {
     minHeight: MENU_BUTTON_HEIGHT,
@@ -194,11 +227,11 @@ const styles = StyleSheet.create({
   },
   buttonLabel: {
     fontSize: MENU_LABEL_SIZE,
-    lineHeight: MENU_ICON_SIZE,
+    lineHeight: 22,
     fontWeight: '700',
     letterSpacing: 0,
   },
   snackbar: {
-    backgroundColor: colors.authText,
+    backgroundColor: colors.primary,
   },
 });

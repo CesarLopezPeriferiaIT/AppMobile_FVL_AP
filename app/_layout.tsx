@@ -7,6 +7,7 @@
  */
 
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
+import { useFonts } from 'expo-font';
 import { useEffect, type ReactElement } from 'react';
 import { PaperProvider } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -43,14 +44,20 @@ export default function RootLayout(): ReactElement {
   useBackgroundLock();
   useSessionSync();
   const status = useAuthStore((state) => state.status);
+  const [fontsLoaded, fontError] = useFonts({
+    'Aloevera-Regular': require('../assets/fonts/Aloevera-Regular.otf'),
+    'Aloevera-SemiBold': require('../assets/fonts/Aloevera-SemiBold.otf'),
+    'Gilroy-Regular': require('../assets/fonts/Gilroy-Regular.ttf'),
+    'Gilroy-Bold': require('../assets/fonts/Gilroy-Bold.ttf'),
+  });
 
   // Respaldo: si la primera ruta no es la pantalla inicial (por ejemplo, un deep link), el splash nativo
   // se oculta igual en cuanto se conoce el estado.
   useEffect(() => {
-    if (status !== 'checking') {
+    if (status !== 'checking' && (fontsLoaded || fontError)) {
       hideNativeSplash();
     }
-  }, [status]);
+  }, [status, fontsLoaded, fontError]);
 
   return (
     <SafeAreaProvider>

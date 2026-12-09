@@ -6,6 +6,8 @@ export interface FieldDefinition {
   readonly ayuda?: string;
   readonly unidad?: string;
   readonly tipo: string;
+  readonly precision?: number;
+  readonly rango?: readonly number[];
   readonly opciones?: readonly string[];
   readonly requerido?: boolean;
   readonly requeridoEn?: readonly ScreenId[];
@@ -27,9 +29,8 @@ interface Engine {
   ): {
     estado: string;
     reglasDisparadas: string[];
-    errores?: { campo?: string; codigo?: string; mensaje: string }[];
-    alertas: { codigo?: string; nivel?: string; mensaje: string }[];
-    conductas: { mensaje: string }[];
+    errores?: { campo?: string; mensaje: string }[];
+    alertas: { mensaje: string }[];
     resultados: { campo: string; valor: unknown }[];
     siguientePantalla: string | null;
     explicacion: { motivo: string };
@@ -48,18 +49,9 @@ const allowedVisitScreens: readonly ScreenId[] = [
   'P-04',
   'P-05',
   'P-06',
-  'P-07',
   'P-09',
   'P-22',
 ];
-const fetalCategoryMessage =
-  'La categoría fetal se mostrará cuando exista una regla clínica aprobada que pueda calcularla.';
-const bleedingThresholdValidated = false;
-const messageText: Readonly<Record<string, string>> = {
-  'MSG-10': 'Posible prolapso de cordón: se abre el protocolo. Confirme por tacto vaginal.',
-  'MSG-11':
-    'No realice tacto vaginal ni espéculo antes de ubicar la placenta por ecografía abdominal. En abruptio, el equipo tratante puede considerar el tacto.',
-};
 
 export function isFieldVisible(name: string, fields: Capture): boolean {
   const hiddenWhen = formDefinitions.campos[name]?.ocultoSi;
@@ -85,8 +77,14 @@ export function isFieldRequired(name: string, screen: ScreenId, fields: Capture)
   );
 }
 
-export function createRulesAdapter(ruleSetId: string, now: () => string): VisitResources {
-  if (ruleSetId !== engine.configuracion.version) throw new Error('RULE_VERSION_UNAVAILABLE');
+export function createRulesAdapter(
+  ruleSetId: string,
+  now: () => string,
+  verifiedEngineVersion = ruleSetId,
+): VisitResources {
+  if (verifiedEngineVersion !== engine.configuracion.version) {
+    throw new Error('RULE_VERSION_UNAVAILABLE');
+  }
   return {
     ruleSetId,
     evaluate(screen, fields) {
@@ -127,13 +125,9 @@ export function createRulesAdapter(ruleSetId: string, now: () => string): VisitR
         ahora: evaluatedAt,
         camposNoExigibles: fieldsNotRequired,
       });
-      const errors = decision.errores ?? [];
       const eligibility =
         decision.resultados.find((result) => result.campo === 'elegibilidad')?.valor ??
         fields.elegibilidad;
-      const classification = decision.resultados.find(
-        (result) => result.campo === 'clasificacion',
-      )?.valor;
       const eligible =
         eligibility === 'Elegible' ? true : eligibility === 'No elegible' ? false : null;
       const destination = decision.siguientePantalla;
@@ -141,22 +135,16 @@ export function createRulesAdapter(ruleSetId: string, now: () => string): VisitR
         screen === 'P-06' &&
         fields.sangrado_tamizaje === false &&
         fields.prolapso_tamizaje === false;
-      const bleedingPositiveWithoutThreshold = bleedingGatePending;
-      const emergencyActivated =
+      const anyEmergencyPositive =
         screen === 'P-06' &&
-        (fields.prolapso_tamizaje === true ||
-          (fields.sangrado_tamizaje === true && bleedingThresholdValidated));
-      const nextScreen = bleedingPositiveWithoutThreshold
-        ? 'P-06'
-        : bothEmergenciesNegative
-          ? 'P-04'
-          : screen === 'P-04'
-            ? 'P-07'
-            : prolapsePositiveWithoutBleeding
-              ? 'P-22'
-              : allowedVisitScreens.includes(destination as ScreenId)
-                ? (destination as ScreenId)
-                : screen;
+        (fields.sangrado_tamizaje === true || fields.prolapso_tamizaje === true);
+      const nextScreen = bothEmergenciesNegative
+        ? 'P-04'
+        : screen === 'P-22' && fields.prolapso_confirmado === false
+          ? 'P-06'
+          : allowedVisitScreens.includes(destination as ScreenId)
+            ? (destination as ScreenId)
+            : screen;
       const derivedFields = Object.fromEntries(
         decision.resultados.map((result) => [result.campo, result.valor as Capture[string]]),
       );
@@ -182,7 +170,13 @@ export function createRulesAdapter(ruleSetId: string, now: () => string): VisitR
         alerts.push(messageText['MSG-10']);
       }
       return {
-        errors: errors.map((error) => error.mensaje),
+        errors:
+          decision.estado === 'invalido'
+            ? (decision.errores ?? []).map((error) => {
+                const label = error.campo && formDefinitions.campos[error.campo]?.etiqueta;
+                return label ? `${label}: ${error.mensaje}` : error.mensaje;
+              })
+            : [],
         alerts: [
           ...alerts,
           ...(decision.estado === 'pendiente' &&
@@ -195,13 +189,13 @@ export function createRulesAdapter(ruleSetId: string, now: () => string): VisitR
         eligible,
         nextScreen,
         complete:
+          screen === 'P-04' ||
           screen === 'P-09' ||
-          (screen === 'P-07' && typeof classification === 'string') ||
-          (screen === 'P-22' && fields.prolapso_confirmado === true) ||
+          (screen === 'P-22' && nextScreen !== 'P-06') ||
           (screen === 'P-01' && eligible === false),
         derivedFields: {
           ...derivedFields,
-          ...(emergencyActivated
+          ...(anyEmergencyPositive
             ? {
                 emergencia_abierta: true,
                 fecha_inicio_emergencia: fields.fecha_inicio_emergencia ?? evaluatedAt,

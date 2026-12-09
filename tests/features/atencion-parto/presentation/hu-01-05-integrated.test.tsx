@@ -16,6 +16,19 @@ import { resumeVisit } from '../../../../src/features/atencion-parto/application
 import type { SqlDatabase } from '../../../../src/features/offline/infrastructure/sql-database';
 import type { Visit, Capture } from '../../../../src/features/atencion-parto/domain/visit';
 
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+jest.mock('../../../../src/features/authentication/infrastructure/auth-services', () => ({
+  getAuthServices: () => ({
+    catalog: {
+      departments: async () => [],
+      municipalities: async () => [],
+    },
+  }),
+}));
+
 // Local integration only: real forms, motor and SQLite; no native encryption or institutional identity.
 const now = () => '2026-12-03T12:00:00Z';
 const rules = createRulesAdapter('AP-base-1.3.0', now);
@@ -54,6 +67,7 @@ const triage = { sangrado_tamizaje: false, prolapso_tamizaje: false };
 const gyn = { contracciones_10: 3, duracion_contracciones: 40, dilatacion: 4 };
 const selectionFields = new Set([
   'presentacion',
+  'categoria_fetal',
   'variabilidad',
   'aceleraciones',
   'desaceleraciones',
@@ -128,10 +142,24 @@ it('HU-01/02/04/05 captures through real forms and HU-03 resumes after closing a
         if (result.kind === 'saved') visit = result.visit;
       });
       await render(
-        <VisitStepForm screen={visit.screen} initial={visit.fields} busy={false} onSave={save} />,
+        <VisitStepForm
+          screen={visit.screen}
+          initial={visit.screen === 'P-02' ? { ...visit.fields, ...admission } : visit.fields}
+          busy={false}
+          onSave={save}
+        />,
       );
       for (const [name, value] of Object.entries(input)) {
-        if (typeof value === 'boolean' || selectionFields.has(name))
+        if (visit.screen === 'P-02' && ['fecha_nacimiento', 'fecha_ingreso'].includes(name))
+          continue;
+        if (selectionFields.has(name)) {
+          await fireEvent.press(screen.getByTestId(`ap-${name}-select`));
+          await fireEvent.press(
+            screen.getByRole('button', {
+              name: name === 'presentacion' ? `${value} (de cabeza)` : String(value),
+            }),
+          );
+        } else if (typeof value === 'boolean')
           await fireEvent.press(screen.getByTestId(`ap-${name}-${String(value)}`));
         else await fireEvent.changeText(screen.getByTestId(`ap-${name}-input`), String(value));
       }
@@ -333,4 +361,127 @@ it.each([
   ['P-04', { ...gyn, dilatacion: null }],
 ] as const)('rejects invalid capture on %s before persistence', (step, input) => {
   expect(rules.evaluate(step, input).errors.length).toBeGreaterThan(0);
+});
+
+it('edits a previous intake stage with real rules and SQLite, recalculates age and revalidates the remaining flow', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fvl-hu-edit-'));
+  const path = join(dir, 'visits.sqlite');
+  let connection = open(path);
+  let operation = 0;
+  const newId = () => `edit-op-${++operation}`;
+  let visit: Visit = {
+    id: 'edit-visit',
+    episodeId: 'edit-episode',
+    subject: 'edit-user',
+    siteId: 'edit-site',
+    ruleSetId: rules.ruleSetId,
+    openedAt: now(),
+    updatedAt: now(),
+    screen: 'P-01',
+    revision: 0,
+    fields: {},
+    eligible: null,
+    completed: false,
+    closed: false,
+    serverVersion: null,
+  };
+  try {
+    for (const sql of visitMigrations[0]!.statements) connection.sqlite.exec(sql);
+    for (const input of [eligible, admission, vitals]) {
+      const result = await saveVisitStep(connection.repository, rules, visit, input, newId, now);
+      expect(result.kind).toBe('saved');
+      if (result.kind === 'saved') visit = result.visit;
+    }
+    expect(visit.screen).toBe('P-05');
+    const edit = await saveVisitStep(
+      connection.repository,
+      rules,
+      visit,
+      { fecha_nacimiento: '1999-05-10' },
+      newId,
+      now,
+      'P-02',
+    );
+    expect(edit.kind).toBe('saved');
+    if (edit.kind !== 'saved') throw new Error('correction was rejected');
+    visit = edit.visit;
+    expect(visit).toMatchObject({
+      revision: 4,
+      screen: 'P-03',
+      completed: false,
+      fields: { fecha_nacimiento: '1999-05-10', edad_anios: 27, ...vitals },
+    });
+    const row = connection.sqlite
+      .prepare('SELECT body FROM ap_operation ORDER BY sequence DESC LIMIT 1')
+      .get() as { body: string };
+    expect(JSON.parse(row.body)).toMatchObject({
+      type: 'RECORD_EVENTS',
+      payload: { screenId: 'P-02', fields: { fecha_nacimiento: '1999-05-10', edad_anios: 27 } },
+    });
+    await connection.repository.close();
+    connection = open(path);
+    expect(await resumeVisit(connection.repository, visit.id)).toEqual(visit);
+    const invalid = await saveVisitStep(
+      connection.repository,
+      rules,
+      visit,
+      { fecha_nacimiento: '2099-01-01' },
+      newId,
+      now,
+      'P-02',
+    );
+    expect(invalid.kind).toBe('invalid');
+    expect(await connection.repository.get(visit.id)).toEqual(visit);
+    await expect(
+      saveVisitStep(connection.repository, rules, visit, {}, newId, now, 'P-04'),
+    ).rejects.toThrow('VISIT_STEP_NOT_EDITABLE');
+    await expect(
+      saveVisitStep(
+        connection.repository,
+        rules,
+        { ...visit, screen: 'P-09' },
+        {},
+        newId,
+        now,
+        'P-02',
+      ),
+    ).rejects.toThrow('VISIT_STEP_NOT_EDITABLE');
+    await expect(
+      saveVisitStep(
+        connection.repository,
+        rules,
+        { ...visit, screen: 'P-06', fields: { ...visit.fields, emergencia_abierta: true } },
+        {},
+        newId,
+        now,
+        'P-02',
+      ),
+    ).rejects.toThrow('VISIT_STEP_NOT_EDITABLE');
+    await expect(
+      saveVisitStep(
+        connection.repository,
+        rules,
+        { ...visit, completed: true },
+        {},
+        newId,
+        now,
+        'P-02',
+      ),
+    ).rejects.toThrow('VISIT_NOT_EDITABLE');
+    for (const input of [vitals, fetal, triage, gyn]) {
+      const result = await saveVisitStep(connection.repository, rules, visit, input, newId, now);
+      expect(result.kind).toBe('saved');
+      if (result.kind === 'saved') visit = result.visit;
+    }
+    expect(visit).toMatchObject({
+      revision: 8,
+      screen: 'P-04',
+      completed: true,
+      fields: { fecha_nacimiento: '1999-05-10', edad_anios: 27, ...gyn },
+    });
+    expect(await connection.repository.get(visit.id)).toEqual(visit);
+  } finally {
+    await connection.repository.close();
+    rmSync(dir, { recursive: true });
+  }
 });

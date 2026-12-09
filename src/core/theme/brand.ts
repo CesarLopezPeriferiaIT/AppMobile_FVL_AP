@@ -19,9 +19,8 @@ export const brand = {
   // Etapa que acompaña la versión en el login ("Versión x.y.z (Beta)"); la versión sale de app.config.ts.
   releaseStage: 'Beta',
   // Colores nativos que se pintan antes de cargar JavaScript (ícono adaptativo de Android y splash).
-  androidIconBackground: '#E6F4FE',
-  // PENDIENTE: igual al fondo claro de la pantalla inicial del Figma (colors.authBackground).
-  splashBackground: '#F8F9FA',
+  androidIconBackground: '#EEF4F3',
+  splashBackground: '#EEF4F3',
   // PENDIENTE de confirmar con el diseño y FVL: tiempo mínimo visible de la pantalla inicial.
   splashMinDurationMs: 1500,
 } as const;

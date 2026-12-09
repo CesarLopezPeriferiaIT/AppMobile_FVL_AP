@@ -37,7 +37,7 @@ const ANTIOQUIA = [{ code: '05001', name: 'Medellín', departmentCode: '05' }];
 const catalog = (overrides: Partial<AuthServices['catalog']> = {}): AuthServices['catalog'] => ({
   roles: jest.fn(async () => ROLES),
   departments: jest.fn(async () => DEPARTMENTS),
-  municipalities: jest.fn(async (code: string) => (code === '76' ? VALLE : ANTIOQUIA)),
+  municipalities: jest.fn(async (code?: string) => (code === '76' ? VALLE : ANTIOQUIA)),
   ...overrides,
 });
 
@@ -84,7 +84,7 @@ describe('useRegistration', () => {
     let answerValle: (list: typeof VALLE) => void = () => undefined;
     mockServices.current = fakeServices({
       catalog: catalog({
-        municipalities: jest.fn((code: string) =>
+        municipalities: jest.fn((code?: string) =>
           code === '76'
             ? new Promise<typeof VALLE>((resolve) => {
                 answerValle = resolve;
@@ -224,7 +224,7 @@ describe('useRegistration', () => {
 
   it('shows the municipalities error and loads them again on retry with the chosen department', async () => {
     const municipalities = jest
-      .fn<Promise<typeof VALLE>, [string]>()
+      .fn<Promise<typeof VALLE>, [string?]>()
       .mockRejectedValueOnce(createAppError('timeout', 'x'))
       .mockResolvedValue(VALLE);
     mockServices.current = fakeServices({ catalog: catalog({ municipalities }) });

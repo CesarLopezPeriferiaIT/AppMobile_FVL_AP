@@ -1,3 +1,5 @@
+import { createCachedDaneCatalog } from './cached-dane-catalog';
+import { createSqliteDaneCatalogStore } from './sqlite-dane-catalog-store';
 /**
  * Composition root of the authentication feature: wires storage, HTTP clients, offline
  * services and use cases into a single lazily built instance.
@@ -240,7 +242,10 @@ export const createAuthServices = (deps: AuthServicesDeps): AuthServices => {
       policy: EMAIL_CODE_POLICY,
       now,
     }),
-    catalog: createHttpCatalogRepository(apiKeyHttp),
+    catalog: createCachedDaneCatalog(
+      createHttpCatalogRepository(apiKeyHttp),
+      createSqliteDaneCatalogStore(baseUrl),
+    ),
     registerAccount: registerAccount({ registration }),
     confirmEmail: confirmEmail({ registration, policy: EMAIL_CODE_POLICY }),
   };

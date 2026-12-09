@@ -15,7 +15,7 @@ import { StyleSheet, View } from 'react-native';
 import { ActivityIndicator, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { brand, colors } from '../../../../core/theme';
+import { brand, colors, designTokens } from '../../../../core/theme';
 import { useAuthStore } from '../auth-store';
 import {
   AppIcon,
@@ -44,7 +44,7 @@ export const LaunchScreen = (): ReactElement => {
       <PartnerLogos />
       <ProgramLogo />
       <VersionLabel />
-      <Text style={styles.title} accessibilityRole="header">
+      <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
         {brand.title}
       </Text>
       <AppIcon size={PIN_ICON_SIZE} />
@@ -75,14 +75,13 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'space-evenly',
-    paddingHorizontal: 24,
+    paddingHorizontal: designTokens.space.lg,
     backgroundColor: colors.authBackground,
   },
-  // PENDIENTE: tamaño estimado del título de la pantalla inicial del Figma.
   title: {
     color: colors.authAction,
-    fontSize: 36,
-    lineHeight: 44,
+    fontSize: designTokens.typography.headingMobile,
+    lineHeight: 34,
     fontWeight: '700',
     textAlign: 'center',
   },

@@ -8,9 +8,9 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Stack, Tabs } from 'expo-router';
 import type { ComponentProps, ReactElement } from 'react';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
-import { colors } from '../../../core/theme';
+import { colors, designTokens } from '../../../core/theme';
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -23,13 +23,25 @@ const TABS: readonly { readonly name: string; readonly title: string; readonly i
 
 const styles = StyleSheet.create({
   tabBar: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    backgroundColor: Platform.OS === 'android' ? colors.background : colors.surface,
+    borderTopLeftRadius: designTokens.radius.card,
+    borderTopRightRadius: designTokens.radius.card,
     borderTopWidth: 0,
+    minHeight: 64,
   },
   tabLabel: {
-    fontSize: 11,
+    fontSize: designTokens.typography.labelSize,
+    fontFamily: designTokens.typography.body,
+  },
+  iconSlot: {
+    minWidth: 48,
+    minHeight: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 22,
+  },
+  iconSlotSelected: {
+    backgroundColor: colors.selectedSurface,
   },
 });
 
@@ -39,10 +51,11 @@ export const DashboardTabs = (): ReactElement => (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.authVersion,
-        tabBarInactiveTintColor: colors.authText,
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.muted,
         tabBarStyle: styles.tabBar,
         tabBarLabelStyle: styles.tabLabel,
+        tabBarItemStyle: { minHeight: 48 },
       }}
     >
       {TABS.map((tab) => (
@@ -53,11 +66,18 @@ export const DashboardTabs = (): ReactElement => (
             title: tab.title,
             tabBarAccessibilityLabel: tab.title,
             tabBarIcon: ({ focused, size }) => (
-              <MaterialCommunityIcons
-                name={tab.icon}
-                size={size}
-                color={focused ? colors.authVersion : colors.authText}
-              />
+              <View
+                style={[
+                  styles.iconSlot,
+                  focused && Platform.OS === 'android' && styles.iconSlotSelected,
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name={tab.icon}
+                  size={size}
+                  color={focused ? colors.primary : colors.muted}
+                />
+              </View>
             ),
           }}
         />

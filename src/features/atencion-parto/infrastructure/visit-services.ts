@@ -1,11 +1,12 @@
 import { digestStringAsync, CryptoDigestAlgorithm, randomUUID } from 'expo-crypto';
+import Constants from 'expo-constants';
 
 import { getEnvironment } from '../../../core/config/environment';
 import { secureStorage } from '../../../core/storage/secure-storage';
 import { createInstallationKeyStore } from '../../../core/security/installation-key-store';
 import { getAuthServices } from '../../authentication/infrastructure/auth-services';
 import type { ApSessionContext } from '../../authentication/infrastructure/ap-session-client';
-import { useAuthStore } from '../../authentication/presentation/auth-store';
+import { authenticationSessionState } from '../../authentication/session-state';
 import {
   createDatabaseKeyStore,
   isValidDatabaseKey,
@@ -20,9 +21,11 @@ import {
   markVisitClosePending,
   type VisitClosure,
 } from '../application/visit-lifecycle';
-import type { Visit } from '../domain/visit';
+import type { ScreenId, Visit } from '../domain/visit';
 import { visitMigrations } from './migrations';
-import { inspectCurrentResources } from './resource-repository';
+import { loadCurrentResources } from './resource-repository';
+import { getResourceTrustPolicy } from './resource-trust-policy';
+import { createRulesAdapter, formDefinitions } from './rules-adapter';
 import { createVisitRepository, importLegacyVisitPartition } from './sqlite-visit-repository';
 import { createProtectedVisitSync, type VisitSyncBinding } from './ap-sync-transport';
 import { verifyOfflinePermit } from './offline-permit';
@@ -69,12 +72,15 @@ export async function openVisitServices(
     await db.exec(`PRAGMA key = "x'${key}'"`);
     await db.exec('PRAGMA foreign_keys = ON');
     await runMigrations(db, visitMigrations, Date.now);
-    if (legacyName !== name && await expoSqliteDriver.exists(legacyName)) {
+    if (legacyName !== name && (await expoSqliteDriver.exists(legacyName))) {
       const legacyKey = await secureStorage.getItem(legacyKeyName);
-      if (!legacyKey || !isValidDatabaseKey(legacyKey)) throw new Error('LEGACY_PARTITION_KEY_UNAVAILABLE');
+      if (!legacyKey || !isValidDatabaseKey(legacyKey))
+        throw new Error('LEGACY_PARTITION_KEY_UNAVAILABLE');
       const legacyDb = await expoSqliteDriver.open(legacyName);
       try {
-        const legacyCipher = await legacyDb.first<{ cipher_version: string }>('PRAGMA cipher_version');
+        const legacyCipher = await legacyDb.first<{ cipher_version: string }>(
+          'PRAGMA cipher_version',
+        );
         if (!legacyCipher?.cipher_version) throw new Error('CIPHER_UNAVAILABLE');
         await legacyDb.exec(`PRAGMA key = "x'${legacyKey}'"`);
         await legacyDb.exec('PRAGMA foreign_keys = ON');
@@ -101,24 +107,27 @@ export async function openVisitServices(
       throw new Error('FORBIDDEN');
     }
   };
-  const sync = syncBinding && createProtectedVisitSync({
-    ...syncBinding,
-    repository,
-    authorized: () => hasAccess() && syncBinding.isScopeCurrent(),
-  });
-  const syncMethods: { readonly syncPending?: () => Promise<void> } = sync && syncBinding
-    ? {
-        syncPending: async () => {
-          requireAccess();
-          await syncBinding.revalidate();
-          requireAccess();
-          if (!syncBinding.isScopeCurrent()) throw new Error('AP_REAUTH_REQUIRED');
-          await sync();
-          requireAccess();
-          if (!syncBinding.isScopeCurrent()) throw new Error('AP_REAUTH_REQUIRED');
-        },
-      }
-    : {};
+  const sync =
+    syncBinding &&
+    createProtectedVisitSync({
+      ...syncBinding,
+      repository,
+      authorized: () => hasAccess() && syncBinding.isScopeCurrent(),
+    });
+  const syncMethods: { readonly syncPending?: () => Promise<void> } =
+    sync && syncBinding
+      ? {
+          syncPending: async () => {
+            requireAccess();
+            await syncBinding.revalidate();
+            requireAccess();
+            if (!syncBinding.isScopeCurrent()) throw new Error('AP_REAUTH_REQUIRED');
+            await sync();
+            requireAccess();
+            if (!syncBinding.isScopeCurrent()) throw new Error('AP_REAUTH_REQUIRED');
+          },
+        }
+      : {};
   return {
     ...syncMethods,
     list: () => {
@@ -149,11 +158,17 @@ export async function openVisitServices(
         serverVersion: null,
       };
     },
-    save: (visit: Visit, fields: Visit['fields']) => {
+    save: (visit: Visit, fields: Visit['fields'], screen?: ScreenId) => {
       requireAccess();
       if (visit.subject !== context.subject) throw new Error('FORBIDDEN');
-      return saveVisitStep(repository, resources, visit, fields, randomUUID, () =>
-        new Date().toISOString(),
+      return saveVisitStep(
+        repository,
+        resources,
+        visit,
+        fields,
+        randomUUID,
+        () => new Date().toISOString(),
+        screen,
       );
     },
     confirmContinues: (visit: Visit) => {
@@ -166,7 +181,9 @@ export async function openVisitServices(
     },
     closeVisit: (visit: Visit, closure: VisitClosure) => {
       requireOwnedVisit(visit);
-      return closeVisitLocally(repository, visit, closure, randomUUID, () => new Date().toISOString());
+      return closeVisitLocally(repository, visit, closure, randomUUID, () =>
+        new Date().toISOString(),
+      );
     },
     close: () => {
       active = false;
@@ -188,8 +205,10 @@ type PreparationDeps = {
   auth: () => Pick<ReturnType<typeof getAuthServices>, 'loadApSession'>;
   loadVerifiedResources: (context: ApSessionContext) => Promise<VerifiedResources>;
   currentSubject: () => string | null;
-  activateOfflinePermit?: (context: ApSessionContext, resources: VerifiedResources) =>
-    Promise<(() => boolean) | null>;
+  activateOfflinePermit?: (
+    context: ApSessionContext,
+    resources: VerifiedResources,
+  ) => Promise<(() => boolean) | null>;
   invalidateOfflinePermit?: () => void;
   isOfflineConfigured?: () => boolean;
   // El proveedor valida la firma, reloj, cuenta e instalación del permiso local.
@@ -199,9 +218,9 @@ type PreparationDeps = {
     readonly permitValidUntil: number;
     readonly isScopeCurrent: () => boolean;
   } | null>;
-  bindSync?: (context: ApSessionContext) => Promise<
-    (VisitSyncBinding & Pick<ScopedSync, 'isScopeCurrent'>) | null
-  >;
+  bindSync?: (
+    context: ApSessionContext,
+  ) => Promise<(VisitSyncBinding & Pick<ScopedSync, 'isScopeCurrent'>) | null>;
 };
 
 export function createVisitPreparation(deps: PreparationDeps): () => Promise<VisitServices> {
@@ -214,9 +233,13 @@ export function createVisitPreparation(deps: PreparationDeps): () => Promise<Vis
   ) => {
     const currentAuthorizedSubject = () =>
       Date.now() < validUntil && isScopeCurrent() ? deps.currentSubject() : null;
-    if (verified.siteId !== context.siteId || verified.scopeHash !== context.scopeHash ||
-        !Number.isFinite(verified.validUntil) ||
-        !Number.isFinite(validUntil) || Date.now() >= validUntil) {
+    if (
+      verified.siteId !== context.siteId ||
+      verified.scopeHash !== context.scopeHash ||
+      !Number.isFinite(verified.validUntil) ||
+      !Number.isFinite(validUntil) ||
+      Date.now() >= validUntil
+    ) {
       throw new Error('AP_RESOURCE_SCOPE_INVALID');
     }
     return openVisitServices(context, verified.evaluator, currentAuthorizedSubject, syncBinding);
@@ -228,12 +251,19 @@ export function createVisitPreparation(deps: PreparationDeps): () => Promise<Vis
     if (result.kind === 'reauth-required') throw new Error('AP_REAUTH_REQUIRED');
     if (result.kind === 'forbidden') throw new Error('AP_ACCESS_DENIED');
     if (result.kind === 'installation-revoked') throw new Error('AP_INSTALLATION_REVOKED');
-    if (result.kind === 'unavailable' && deps.loadOfflineAccess &&
-        (deps.isOfflineConfigured?.() ?? true)) {
+    if (
+      result.kind === 'unavailable' &&
+      deps.loadOfflineAccess &&
+      (deps.isOfflineConfigured?.() ?? true)
+    ) {
       const subject = deps.currentSubject();
       const offline = subject ? await deps.loadOfflineAccess(subject) : null;
-      if (!offline || offline.context.subject !== subject ||
-          !Number.isFinite(offline.permitValidUntil)) throw new Error('AP_REAUTH_REQUIRED');
+      if (
+        !offline ||
+        offline.context.subject !== subject ||
+        !Number.isFinite(offline.permitValidUntil)
+      )
+        throw new Error('AP_REAUTH_REQUIRED');
       return openVerified(
         offline.context,
         offline.resources,
@@ -249,19 +279,31 @@ export function createVisitPreparation(deps: PreparationDeps): () => Promise<Vis
     const verified = await deps.loadVerifiedResources(context);
     const offlineIsCurrent = await deps.activateOfflinePermit?.(context, verified);
     const binding = await deps.bindSync?.(context);
-    const syncBinding = binding ? {
-      ...binding,
-      revalidate: async () => {
-        const fresh = await deps.auth().loadApSession(context.scopeHash);
-        if (fresh.kind === 'unavailable') throw new Error('AP_SESSION_UNAVAILABLE');
-        if (fresh.kind !== 'authorized' || fresh.context.subject !== context.subject ||
-            fresh.context.scopeHash !== context.scopeHash || fresh.context.siteId !== context.siteId) {
-          deps.invalidateOfflinePermit?.();
-          throw new Error('AP_REAUTH_REQUIRED');
+    const syncBinding = binding
+      ? {
+          ...binding,
+          revalidate: async () => {
+            const fresh = await deps.auth().loadApSession(context.scopeHash);
+            if (fresh.kind === 'unavailable') throw new Error('AP_SESSION_UNAVAILABLE');
+            if (
+              fresh.kind !== 'authorized' ||
+              fresh.context.subject !== context.subject ||
+              fresh.context.scopeHash !== context.scopeHash ||
+              fresh.context.siteId !== context.siteId
+            ) {
+              deps.invalidateOfflinePermit?.();
+              throw new Error('AP_REAUTH_REQUIRED');
+            }
+          },
         }
-      },
-    } : undefined;
-    return openVerified(context, verified, verified.validUntil, offlineIsCurrent ?? (() => true), syncBinding);
+      : undefined;
+    return openVerified(
+      context,
+      verified,
+      verified.validUntil,
+      offlineIsCurrent ?? (() => true),
+      syncBinding,
+    );
   };
 }
 
@@ -283,7 +325,7 @@ async function loadInstallationBinding() {
   return key ? digestStringAsync(CryptoDigestAlgorithm.SHA256, key) : null;
 }
 
-useAuthStore.subscribe((current, previous) => {
+authenticationSessionState.subscribe((current, previous) => {
   if (current.user?.id !== previous.user?.id || current.status === 'unauthenticated') {
     clearOfflinePermit();
   }
@@ -292,36 +334,62 @@ useAuthStore.subscribe((current, previous) => {
 export const getVisitServices = createVisitPreparation({
   auth: getAuthServices,
   currentSubject: () => {
-    const { status, user } = useAuthStore.getState();
-    return status === 'authenticated' ? user?.id ?? null : null;
+    const { status, user } = authenticationSessionState.getState();
+    return status === 'authenticated' ? (user?.id ?? null) : null;
   },
   async loadVerifiedResources(context) {
-    await inspectCurrentResources(getAuthServices().httpClient, context.siteId);
-    // Institutional resource verification must succeed before activating AP or its offline permit.
-    throw new Error('AP_RESOURCE_TRUST_UNAVAILABLE');
+    const release = await loadCurrentResources(
+      getAuthServices().httpClient,
+      context.siteId,
+      getResourceTrustPolicy(),
+      process.env.EXPO_PUBLIC_AP_RESOURCE_TRUSTED_KEYS_JSON,
+      formDefinitions,
+      formDefinitions.version,
+      Constants.expoConfig?.version ?? '1.0.0',
+    );
+    return {
+      siteId: context.siteId,
+      scopeHash: context.scopeHash,
+      validUntil: release.validUntil,
+      evaluator: createRulesAdapter(
+        release.ruleSetId,
+        () => new Date().toISOString(),
+        release.ruleSetVersion,
+      ),
+    };
   },
   async activateOfflinePermit(context, resources) {
     const keyId = process.env.EXPO_PUBLIC_AP_OFFLINE_SIGNING_KEY_ID;
     const publicKey = process.env.EXPO_PUBLIC_AP_OFFLINE_PUBLIC_KEY_HEX;
     if (!keyId && !publicKey) return null;
     const installationBinding = await loadInstallationBinding();
-    const isValid = keyId && publicKey && installationBinding
-      ? await verifyOfflinePermit(context, getEnvironment().appEnvironment, { [keyId]: publicKey }, installationBinding)
-      : null;
-    if (!isValid || !installationBinding || !context.offlinePermit) throw new Error('AP_OFFLINE_PERMIT_INVALID');
+    const isValid =
+      keyId && publicKey && installationBinding
+        ? await verifyOfflinePermit(
+            context,
+            getEnvironment().appEnvironment,
+            { [keyId]: publicKey },
+            installationBinding,
+          )
+        : null;
+    if (!isValid || !installationBinding || !context.offlinePermit)
+      throw new Error('AP_OFFLINE_PERMIT_INVALID');
     const isScopeCurrent = () => offlineAccess?.isScopeCurrent === isScopeCurrent && isValid();
     offlineAccess = {
-      context, resources, installationBinding,
+      context,
+      resources,
+      installationBinding,
       permitValidUntil: context.offlinePermit.expiresAt,
       isScopeCurrent,
     };
     return isScopeCurrent;
   },
   invalidateOfflinePermit: clearOfflinePermit,
-  isOfflineConfigured: () => Boolean(
-    process.env.EXPO_PUBLIC_AP_OFFLINE_SIGNING_KEY_ID ||
-    process.env.EXPO_PUBLIC_AP_OFFLINE_PUBLIC_KEY_HEX,
-  ),
+  isOfflineConfigured: () =>
+    Boolean(
+      process.env.EXPO_PUBLIC_AP_OFFLINE_SIGNING_KEY_ID ||
+      process.env.EXPO_PUBLIC_AP_OFFLINE_PUBLIC_KEY_HEX,
+    ),
   async loadOfflineAccess(subject) {
     const cached = offlineAccess;
     if (!cached || cached.context.subject !== subject) return null;

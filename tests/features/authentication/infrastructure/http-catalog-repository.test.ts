@@ -66,6 +66,18 @@ describe('createHttpCatalogRepository', () => {
     expect(requests).toHaveLength(1);
   });
 
+  it('loads the complete DANE municipality catalog without a department filter', async () => {
+    const { http, requests } = createRecordingHttp(answering(MUNICIPALITIES_RESPONSE));
+    const get = jest.spyOn(http, 'get');
+    const municipalities = await createHttpCatalogRepository(http).municipalities();
+    expect(municipalities).toEqual([
+      { code: '76001', name: 'Cali', departmentCode: '76' },
+      { code: '76109', name: 'Buenaventura', departmentCode: '76' },
+    ]);
+    expect(get).toHaveBeenCalledWith('/catalog/get-municipalities', {});
+    expect(requests).toHaveLength(1);
+  });
+
   it('does not call the backend for a department code that is not two digits', async () => {
     const { catalog, requests } = build(answering(MUNICIPALITIES_RESPONSE));
     expect(await catalog.municipalities('7')).toEqual([]);

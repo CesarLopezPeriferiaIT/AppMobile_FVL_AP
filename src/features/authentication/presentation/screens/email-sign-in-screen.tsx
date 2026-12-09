@@ -11,7 +11,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 're
 import { Button, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors } from '../../../../core/theme';
+import { colors, designTokens } from '../../../../core/theme';
 import { Notice } from '../../../../shared/components/notice';
 import { LoginBranding } from '../components/auth-branding';
 import { FormField } from '../components/form-field';
@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: designTokens.space.lg,
     gap: 16,
   },
   notice: {
@@ -134,13 +134,13 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   button: {
-    borderRadius: 26,
+    borderRadius: designTokens.radius.button,
   },
   buttonContent: {
     minHeight: 48,
   },
   buttonLabel: {
-    fontSize: 15,
+    fontSize: designTokens.typography.bodySize,
     fontWeight: '500',
     letterSpacing: 0,
   },
