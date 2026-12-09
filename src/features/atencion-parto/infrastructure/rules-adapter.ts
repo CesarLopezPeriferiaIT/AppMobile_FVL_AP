@@ -27,7 +27,7 @@ interface Engine {
   ): {
     estado: string;
     reglasDisparadas: string[];
-    errores?: { mensaje: string }[];
+    errores?: { campo?: string; mensaje: string }[];
     alertas: { mensaje: string }[];
     resultados: { campo: string; valor: unknown }[];
     siguientePantalla: string | null;
@@ -40,7 +40,16 @@ interface Engine {
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const engine = require('../../../../../motor_reglas_ap/src/motor.js') as Engine;
 export const formDefinitions = engine.configuracion;
-const allowedVisitScreens: readonly ScreenId[] = ['P-01', 'P-02', 'P-03', 'P-04', 'P-05', 'P-06', 'P-09', 'P-22'];
+const allowedVisitScreens: readonly ScreenId[] = [
+  'P-01',
+  'P-02',
+  'P-03',
+  'P-04',
+  'P-05',
+  'P-06',
+  'P-09',
+  'P-22',
+];
 
 export function isFieldVisible(name: string, fields: Capture): boolean {
   const hiddenWhen = formDefinitions.campos[name]?.ocultoSi;
@@ -50,15 +59,21 @@ export function isFieldVisible(name: string, fields: Capture): boolean {
 export function isFieldRequired(name: string, screen: ScreenId, fields: Capture): boolean {
   const field = formDefinitions.campos[name];
   return Boolean(
-    field && (
-      field.requerido || field.requeridoEn?.includes(screen) ||
-      (field.requeridoSi && engine.evaluarCondicion(field.requeridoSi, fields) === true)
-    ),
+    field &&
+    (field.requerido ||
+      field.requeridoEn?.includes(screen) ||
+      (field.requeridoSi && engine.evaluarCondicion(field.requeridoSi, fields) === true)),
   );
 }
 
-export function createRulesAdapter(ruleSetId: string, now: () => string): VisitResources {
-  if (ruleSetId !== engine.configuracion.version) throw new Error('RULE_VERSION_UNAVAILABLE');
+export function createRulesAdapter(
+  ruleSetId: string,
+  now: () => string,
+  verifiedEngineVersion = ruleSetId,
+): VisitResources {
+  if (verifiedEngineVersion !== engine.configuracion.version) {
+    throw new Error('RULE_VERSION_UNAVAILABLE');
+  }
   return {
     ruleSetId,
     evaluate(screen, fields) {
@@ -73,22 +88,25 @@ export function createRulesAdapter(ruleSetId: string, now: () => string): VisitR
       const decision = engine.evaluar(engine.crearEstado(screen, previous), screen, input, {
         ahora: evaluatedAt,
       });
-      const eligibility = decision.resultados.find(
-        (result) => result.campo === 'elegibilidad',
-      )?.valor ?? fields.elegibilidad;
+      const eligibility =
+        decision.resultados.find((result) => result.campo === 'elegibilidad')?.valor ??
+        fields.elegibilidad;
       const eligible =
         eligibility === 'Elegible' ? true : eligibility === 'No elegible' ? false : null;
       const destination = decision.siguientePantalla;
-      const bothEmergenciesNegative = screen === 'P-06' &&
-        fields.sangrado_tamizaje === false && fields.prolapso_tamizaje === false;
-      const anyEmergencyPositive = screen === 'P-06' &&
+      const bothEmergenciesNegative =
+        screen === 'P-06' &&
+        fields.sangrado_tamizaje === false &&
+        fields.prolapso_tamizaje === false;
+      const anyEmergencyPositive =
+        screen === 'P-06' &&
         (fields.sangrado_tamizaje === true || fields.prolapso_tamizaje === true);
       const nextScreen = bothEmergenciesNegative
         ? 'P-04'
         : screen === 'P-22' && fields.prolapso_confirmado === false
           ? 'P-06'
           : allowedVisitScreens.includes(destination as ScreenId)
-            ? destination as ScreenId
+            ? (destination as ScreenId)
             : screen;
       const derivedFields = Object.fromEntries(
         decision.resultados.map((result) => [result.campo, result.valor as Capture[string]]),
@@ -96,7 +114,10 @@ export function createRulesAdapter(ruleSetId: string, now: () => string): VisitR
       return {
         errors:
           decision.estado === 'invalido'
-            ? (decision.errores ?? []).map((error) => error.mensaje)
+            ? (decision.errores ?? []).map((error) => {
+                const label = error.campo && formDefinitions.campos[error.campo]?.etiqueta;
+                return label ? `${label}: ${error.mensaje}` : error.mensaje;
+              })
             : [],
         alerts: [
           ...decision.alertas.map((alert) => alert.mensaje),
@@ -104,13 +125,18 @@ export function createRulesAdapter(ruleSetId: string, now: () => string): VisitR
         ],
         eligible,
         nextScreen,
-        complete: screen === 'P-04' || screen === 'P-09' ||
+        complete:
+          screen === 'P-04' ||
+          screen === 'P-09' ||
           (screen === 'P-22' && nextScreen !== 'P-06') ||
           (screen === 'P-01' && eligible === false),
         derivedFields: {
           ...derivedFields,
           ...(anyEmergencyPositive
-            ? { emergencia_abierta: true, fecha_inicio_emergencia: fields.fecha_inicio_emergencia ?? evaluatedAt }
+            ? {
+                emergencia_abierta: true,
+                fecha_inicio_emergencia: fields.fecha_inicio_emergencia ?? evaluatedAt,
+              }
             : {}),
           ...(screen === 'P-06' && fields.sangrado_tamizaje === true
             ? { dilatacion_no_evaluada_por_sangrado: true }

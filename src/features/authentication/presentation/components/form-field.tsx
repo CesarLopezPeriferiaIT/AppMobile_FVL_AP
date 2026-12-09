@@ -9,7 +9,7 @@ import type { ComponentProps, ReactElement } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text, TextInput } from 'react-native-paper';
 
-import { colors } from '../../../../core/theme';
+import { colors, designTokens } from '../../../../core/theme';
 import { Notice } from '../../../../shared/components/notice';
 
 export type FormFieldProps = Omit<ComponentProps<typeof TextInput>, 'mode' | 'error'> & {
@@ -46,16 +46,16 @@ const styles = StyleSheet.create({
   },
   label: {
     color: colors.authText,
-    fontSize: 12,
+    fontSize: designTokens.typography.labelSize,
     fontWeight: '600',
     letterSpacing: 0,
   },
   input: {
-    height: 45,
-    fontSize: 14,
+    height: designTokens.control.minHeight,
+    fontSize: designTokens.typography.bodySize,
     backgroundColor: colors.surface,
   },
   inputOutline: {
-    borderRadius: 24,
+    borderRadius: designTokens.radius.input,
   },
 });

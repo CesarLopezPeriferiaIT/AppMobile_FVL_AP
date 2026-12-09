@@ -20,7 +20,7 @@ import {
 } from 'react-native';
 import { Button, Checkbox, Text } from 'react-native-paper';
 
-import { colors } from '../../../../core/theme';
+import { colors, designTokens } from '../../../../core/theme';
 import { Notice } from '../../../../shared/components/notice';
 import { scrollThumbOf, type ScrollMetrics } from '../scroll-thumb';
 import { TERMS_CONTENT, type ConsentContent } from '../terms-content';
@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
   },
   checkboxLabel: {
-    fontSize: 14,
+    fontSize: designTokens.typography.labelSize,
     color: colors.authText,
     textAlign: 'left',
   },
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: 'center',
-    paddingHorizontal: 24,
+    paddingHorizontal: designTokens.space.lg,
   },
   overlay: {
     position: 'absolute',
@@ -200,11 +200,11 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   dialog: {
-    borderRadius: 16,
-    paddingTop: 24,
-    paddingBottom: 20,
-    paddingHorizontal: 20,
-    gap: 16,
+    borderRadius: designTokens.radius.card,
+    paddingTop: designTokens.space.xl,
+    paddingBottom: designTokens.space.lg,
+    paddingHorizontal: designTokens.space.lg,
+    gap: designTokens.space.md,
     backgroundColor: colors.surface,
   },
   title: {
@@ -233,18 +233,18 @@ const styles = StyleSheet.create({
   },
   action: {
     flex: 1,
-    borderRadius: 26,
+    borderRadius: designTokens.radius.button,
   },
   exitAction: {
     borderColor: colors.authAction,
     backgroundColor: colors.surface,
   },
   actionContent: {
-    minHeight: 44,
+    minHeight: designTokens.control.minHeight,
   },
   actionLabel: {
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: designTokens.typography.bodySize,
+    fontWeight: '700',
     letterSpacing: 0,
   },
 });

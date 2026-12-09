@@ -4,7 +4,7 @@ App móvil en Expo (React Native + TypeScript) que sirve de base de ingreso para
 
 ## Desarrollo de Atención al Parto
 
-Este repositorio es la base móvil donde se implementarán las nuevas historias de usuario de Atención al Parto. Los flujos existentes de registro, inicio de sesión y PIN, la navegación y el soporte offline sirven como punto de integración. Las nuevas rutas se incorporan en `app/`, los módulos en `src/features/` y las pruebas en `tests/`.
+Este repositorio es la base móvil donde se implementan las historias de usuario de Atención al Parto. Los flujos existentes de registro, inicio de sesión y PIN, la navegación y el soporte offline sirven como punto de integración. Las nuevas rutas se incorporan en `app/`, los módulos en `src/features/` y las pruebas en `tests/`.
 
 En el espacio de trabajo `ValleDeLili_AI-DLC`, el PRD contiene el listado de HU, sus criterios y el estado de las propuestas. El DARQ define la integración con la API y las adaptaciones del acceso, almacenamiento y sincronización por unidad. [PRD, historias y criterios](../PRD.md#criterios) · [DARQ, integración con la app](../DARQ.md#base-movil) · [README de arranque](../README.md)
 
@@ -38,6 +38,10 @@ EXPO_PUBLIC_API_HOST=http://localhost:3000
 
 `EXPO_PUBLIC_HTTP_LOG` es **temporal y opcional**, solo para depurar contra el backend local: con `true` y `EXPO_PUBLIC_APP_ENV=dev` imprime en la consola de Metro una línea por petición HTTP (método, ruta, estado, duración y `error.codigo`), nunca cuerpos, cabeceras, tokens ni correos. Se retira antes de compilar para qas o prd.
 
+Mientras FVL define el perfil de firma y aprobación, configura explícitamente `EXPO_PUBLIC_AP_RESOURCE_TRUST_POLICY=pending` en `local`, `dev`, `qas` y `prd`. Si falta la variable, la app conserva el modo estricto `signed`. En `pending` usa el motor incluido en la build y no exige firmas ni referencias de aprobación institucionales. Conserva la validación de sesión, alcance, vigencia, estructura y huellas SHA-256 de manifiestos, elementos y artefactos. No se agrega una advertencia visible a la interfaz; este modo es para pruebas y los recursos no quedan clínicamente autenticados por la app.
+
+Cuando FVL confirme el perfil, cambia la variable a `signed` en los cuatro ambientes y configura `EXPO_PUBLIC_AP_RESOURCE_TRUSTED_KEYS_JSON` con un mapa JSON de `keyId` a llave pública Ed25519 cruda de 32 bytes en hexadecimal. La app verificará la publicación firmada de U-03/U-05 y la compatibilidad exacta del motor. La llave pública corresponde al publicador institucional; la privada permanece fuera de la app y del repositorio. No copies llaves efímeras de los fixtures Docker.
+
 ## Verificar
 
 ```bash
@@ -66,6 +70,15 @@ npm test
 
 ## Atención al Parto · U-02
 
-El tablero permite abrir visitas de AP y la entrada «Nuevo Paciente» dirige al nuevo recorrido. La app obtiene contexto AP y consulta reglas/contenidos por el `siteId` operativo. No hay permisos por rol o sede; cada profesional ve sus visitas propias. La captura permanece cerrada si la publicación no pasa la verificación de confianza configurada.
+El tablero permite abrir visitas de AP y la entrada «Nuevo Paciente» dirige al nuevo recorrido. La app obtiene contexto AP y verifica reglas y contenidos por el `siteId` operativo antes de abrir la base local. No hay permisos por rol o sede; cada profesional ve sus visitas propias. La captura permanece cerrada si falta la llave pública confiable, la firma o integridad no coincide, la publicación está fuera de vigencia o el motor no es compatible.
 
-La base local de U-02 incluye guardado transaccional de visita y operación, recuperación y aplicación de acuses con pruebas de SQLite. El transporte protegido está implementado como adaptador, pero aún no está vinculado a la preparación normal de la app; tampoco se activan permisos offline o recursos sin perfil y llaves aprobados. Las pruebas móviles cubren las HU localmente y el backend pasó E2E en Docker con fixtures sintéticos. El detalle se encuentra en [Build & Test](../aidlc-docs/construction/build-and-test/hu-01-05-local-integration.md).
+La base local de U-02 incluye guardado transaccional de visita y operación, recuperación y aplicación de acuses con pruebas de SQLite. El transporte protegido está implementado como adaptador, pero aún no está vinculado a la preparación normal de la app. La verificación móvil está implementada; el paquete, la llave pública y la referencia de aprobación institucional aún deben entregarse. El backend Docker publica fixtures sintéticos sin lógica clínica y la app los rechaza por incompatibilidad con el motor integrado. El detalle se encuentra en [Build & Test](../aidlc-docs/construction/build-and-test/hu-01-05-local-integration.md).
+
+
+## Catálogo DANE local
+
+Departamentos y municipios se descargan una vez al primer uso del catálogo (registro o admisión) y se guardan juntos en SQLite: `fvl-reference-catalogs.db`, tabla `dane_catalog_v1`. Las siguientes consultas y reinicios reutilizan esa copia; las búsquedas y los filtros por departamento se realizan localmente. Una sola descarga atiende las consultas simultáneas. La clave `origin` contiene la URL base de API para separar ambientes y hosts.
+
+La base contiene únicamente datos de referencia DANE, sin información de pacientes ni credenciales. No tiene vencimiento automático ni requiere red después de la primera carga. Una descarga fallida o vacía no se guarda; el usuario puede reintentar. Un registro local inválido se descarga de nuevo. Los errores de SQLite se propagan para permitir reintento, sin simular persistencia exitosa. Borrar los datos de la aplicación o reinstalarla requiere descargar de nuevo. Si FVL publica una actualización del catálogo, se deberá definir su versión e invalidación explícita; esta implementación no sondea el servidor en cada admisión.
+
+Implementación: `cached-dane-catalog.ts`, `sqlite-dane-catalog-store.ts` y composición en `auth-services.ts`.

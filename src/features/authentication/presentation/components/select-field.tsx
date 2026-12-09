@@ -11,7 +11,7 @@ import { useState, type ReactElement } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
-import { colors } from '../../../../core/theme';
+import { colors, designTokens } from '../../../../core/theme';
 import { Notice } from '../../../../shared/components/notice';
 import { SelectOptionsSheet, type SelectOption } from './select-options-sheet';
 
@@ -23,6 +23,7 @@ export type SelectFieldProps<T extends string | number> = {
   readonly disabled?: boolean;
   readonly loading?: boolean;
   readonly error?: string | null;
+  readonly searchable?: boolean;
 };
 
 export const SelectField = <T extends string | number>({
@@ -33,6 +34,7 @@ export const SelectField = <T extends string | number>({
   disabled = false,
   loading = false,
   error = null,
+  searchable = false,
 }: SelectFieldProps<T>): ReactElement => {
   const [isOpen, setOpen] = useState(false);
   const selected = options.find((option) => option.value === value)?.label ?? null;
@@ -76,6 +78,7 @@ export const SelectField = <T extends string | number>({
         title={label}
         value={value}
         options={options}
+        searchable={searchable}
         onSelect={onSelect}
         onClose={() => setOpen(false)}
       />
@@ -89,18 +92,18 @@ const styles = StyleSheet.create({
   },
   label: {
     color: colors.authText,
-    fontSize: 12,
+    fontSize: designTokens.typography.labelSize,
     fontWeight: '600',
     letterSpacing: 0,
   },
   input: {
-    height: 45,
+    height: designTokens.control.minHeight,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
     paddingHorizontal: 16,
-    borderRadius: 24,
+    borderRadius: designTokens.radius.input,
     backgroundColor: colors.surface,
   },
   inputError: {
@@ -112,12 +115,12 @@ const styles = StyleSheet.create({
   },
   value: {
     flex: 1,
-    fontSize: 14,
+    fontSize: designTokens.typography.bodySize,
     color: colors.authText,
   },
   placeholder: {
     flex: 1,
-    fontSize: 14,
+    fontSize: designTokens.typography.bodySize,
     color: colors.authPlaceholder,
   },
 });

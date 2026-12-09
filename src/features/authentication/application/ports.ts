@@ -103,7 +103,7 @@ export type EmailCodeRepository = {
 export type CatalogRepository = {
   readonly roles: () => Promise<readonly Role[]>;
   readonly departments: () => Promise<readonly Department[]>;
-  readonly municipalities: (departmentCode: string) => Promise<readonly Municipality[]>;
+  readonly municipalities: (departmentCode?: string) => Promise<readonly Municipality[]>;
 };
 
 export type RegistrationRepository = {

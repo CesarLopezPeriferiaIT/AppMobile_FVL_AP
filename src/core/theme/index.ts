@@ -8,4 +8,5 @@
 export { brand } from './brand';
 export { brandAssets, type BrandAssets, type BrandLogo } from './brand-assets';
 export { colors, headerGradient } from './colors';
+export { designTokens } from './design-tokens';
 export { paperTheme } from './paper-theme';

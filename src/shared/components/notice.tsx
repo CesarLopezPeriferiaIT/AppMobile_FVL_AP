@@ -39,7 +39,7 @@ export const Notice = ({ message, compact = false, inline = false }: NoticeProps
       <MaterialCommunityIcons
         name="alert-circle-outline"
         size={compact ? 18 : 22}
-        color={colors.primaryDark}
+        color={colors.critical}
         importantForAccessibility="no"
       />
       <Text variant={compact ? 'bodySmall' : 'bodyMedium'} style={styles.text}>
@@ -54,8 +54,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 12,
     padding: 16,
-    borderRadius: 16,
-    backgroundColor: colors.accent,
+    borderRadius: 13,
+    backgroundColor: colors.criticalBackground,
   },
   compactNotice: {
     flexDirection: 'row',
@@ -63,12 +63,12 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: colors.accent,
+    borderRadius: 10,
+    backgroundColor: colors.criticalBackground,
   },
   text: {
     flex: 1,
-    color: colors.text,
+    color: colors.critical,
   },
   inlineText: {
     color: colors.authError,
