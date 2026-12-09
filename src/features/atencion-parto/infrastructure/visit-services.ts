@@ -6,7 +6,7 @@ import { secureStorage } from '../../../core/storage/secure-storage';
 import { createInstallationKeyStore } from '../../../core/security/installation-key-store';
 import { getAuthServices } from '../../authentication/infrastructure/auth-services';
 import type { ApSessionContext } from '../../authentication/infrastructure/ap-session-client';
-import { useAuthStore } from '../../authentication/presentation/auth-store';
+import { authenticationSessionState } from '../../authentication/session-state';
 import {
   createDatabaseKeyStore,
   isValidDatabaseKey,
@@ -21,7 +21,7 @@ import {
   markVisitClosePending,
   type VisitClosure,
 } from '../application/visit-lifecycle';
-import type { Visit } from '../domain/visit';
+import type { ScreenId, Visit } from '../domain/visit';
 import { visitMigrations } from './migrations';
 import { loadCurrentResources } from './resource-repository';
 import { getResourceTrustPolicy } from './resource-trust-policy';
@@ -158,11 +158,17 @@ export async function openVisitServices(
         serverVersion: null,
       };
     },
-    save: (visit: Visit, fields: Visit['fields']) => {
+    save: (visit: Visit, fields: Visit['fields'], screen?: ScreenId) => {
       requireAccess();
       if (visit.subject !== context.subject) throw new Error('FORBIDDEN');
-      return saveVisitStep(repository, resources, visit, fields, randomUUID, () =>
-        new Date().toISOString(),
+      return saveVisitStep(
+        repository,
+        resources,
+        visit,
+        fields,
+        randomUUID,
+        () => new Date().toISOString(),
+        screen,
       );
     },
     confirmContinues: (visit: Visit) => {
@@ -319,7 +325,7 @@ async function loadInstallationBinding() {
   return key ? digestStringAsync(CryptoDigestAlgorithm.SHA256, key) : null;
 }
 
-useAuthStore.subscribe((current, previous) => {
+authenticationSessionState.subscribe((current, previous) => {
   if (current.user?.id !== previous.user?.id || current.status === 'unauthenticated') {
     clearOfflinePermit();
   }
@@ -328,7 +334,7 @@ useAuthStore.subscribe((current, previous) => {
 export const getVisitServices = createVisitPreparation({
   auth: getAuthServices,
   currentSubject: () => {
-    const { status, user } = useAuthStore.getState();
+    const { status, user } = authenticationSessionState.getState();
     return status === 'authenticated' ? (user?.id ?? null) : null;
   },
   async loadVerifiedResources(context) {

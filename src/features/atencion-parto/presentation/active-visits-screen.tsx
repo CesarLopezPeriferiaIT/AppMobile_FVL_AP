@@ -7,11 +7,11 @@ import type { Visit } from '../domain/visit';
 import { laborPhase } from '../domain/visit';
 import { getVisitServices, type VisitServices } from '../infrastructure/visit-services';
 import { visitAccessMessage } from './visit-access-message';
+import { formatDateTimeForDisplay } from './date-only';
 import { VisitClosureControls } from './visit-closure-controls';
 
 function displayArrival(value: unknown): string {
-  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return 'Sin dato';
-  return new Date(value).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' });
+  return typeof value === 'string' ? (formatDateTimeForDisplay(value) ?? 'Sin dato') : 'Sin dato';
 }
 
 function summarize(visit: Visit, now: number): string {

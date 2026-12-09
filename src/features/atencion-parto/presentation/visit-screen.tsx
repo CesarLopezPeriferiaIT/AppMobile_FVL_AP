@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { Button, IconButton, Text, TextInput } from 'react-native-paper';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, usePreventRemove, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, designTokens } from '../../../core/theme';
-import type { Capture, Visit } from '../domain/visit';
+import type { Capture, ScreenId, Visit } from '../domain/visit';
+import { INTAKE_FLOW } from '../domain/intake-flow';
 import { laborPhase } from '../domain/visit';
 import type { VisitClosure } from '../application/visit-lifecycle';
 import { getVisitServices, type VisitServices } from '../infrastructure/visit-services';
 import { formDefinitions } from '../infrastructure/rules-adapter';
 import { VisitStepForm } from './visit-step-form';
 import { visitAccessMessage } from './visit-access-message';
+import { formatDateTimeForDisplay } from './date-only';
 
 function visitHeading(visit: Visit): string {
   const age =
@@ -20,8 +22,6 @@ function visitHeading(visit: Visit): string {
   return `${age} · EG ${String(visit.fields.eg_semanas ?? '—')}+${String(visit.fields.eg_dias ?? '—')} · ${laborPhase(visit.fields.dilatacion, visit.fields.fecha_hora_nacimiento)}`;
 }
 
-const INTAKE_FLOW = ['P-01', 'P-02', 'P-03', 'P-05', 'P-06', 'P-04'] as const;
-
 export function VisitScreen({
   open = getVisitServices,
 }: {
@@ -30,9 +30,13 @@ export function VisitScreen({
   const insets = useSafeAreaInsets();
   const { visitId } = useLocalSearchParams<{ visitId: string }>();
   const [visit, setVisit] = useState<Visit | null>(null);
+  const [reviewScreen, setReviewScreen] = useState<ScreenId | null>(null);
+  const [allowExit, setAllowExit] = useState(false);
+  const scroll = useRef<ScrollViewInstance>(null);
   const [message, setMessage] = useState('Preparando la visita…');
   const [busy, setBusy] = useState(false);
   const [closureAt, setClosureAt] = useState('');
+  const [drafts, setDrafts] = useState<Partial<Record<ScreenId, Capture>>>({});
   const services = useRef<VisitServices | null>(null);
   const saving = useRef(false);
 
@@ -48,7 +52,10 @@ export function VisitScreen({
           return;
         }
         services.current = value;
+        setDrafts({});
         setVisit(restored);
+        setReviewScreen(null);
+        setAllowExit(false);
         setClosureAt(
           typeof restored?.fields.hora_salida_traslado === 'string'
             ? restored.fields.hora_salida_traslado
@@ -66,17 +73,38 @@ export function VisitScreen({
     };
   }, [open, visitId]);
 
-  async function saveStep(fields: Capture) {
+  function keepDraft(screen: ScreenId, fields: Capture) {
+    const draft = Object.fromEntries(
+      formDefinitions.pantallas[screen].campos.map((name) => [name, fields[name] ?? null]),
+    );
+    setDrafts((previous) => ({ ...previous, [screen]: draft }));
+  }
+
+  function initialFor(screen: ScreenId): Capture {
+    return { ...visit?.fields, ...drafts[screen] };
+  }
+
+  async function saveStep(fields: Capture, targetScreen?: ScreenId) {
     if (!visit || saving.current || !services.current) return;
+    const screen = targetScreen ?? visit.screen;
     saving.current = true;
     setBusy(true);
     const owner = services.current;
     try {
-      const result = await owner.save(visit, fields);
+      const input = Object.fromEntries(
+        formDefinitions.pantallas[screen].campos.map((name) => [name, fields[name] ?? null]),
+      );
+      const result = await owner.save(visit, input, screen);
       if (services.current !== owner) return;
       if (result.kind === 'invalid') setMessage(result.evaluation.errors.join('\n'));
       else {
+        setDrafts((previous) => {
+          const remaining = { ...previous };
+          delete remaining[screen];
+          return remaining;
+        });
         setVisit(result.visit);
+        setReviewScreen(null);
         if (typeof result.visit.fields.hora_salida_traslado === 'string') {
           setClosureAt(result.visit.fields.hora_salida_traslado);
         }
@@ -130,10 +158,56 @@ export function VisitScreen({
     (typeof visit?.fields.hora_salida_traslado === 'string'
       ? visit.fields.hora_salida_traslado
       : '');
-  const stepIndex = visit ? INTAKE_FLOW.indexOf(visit.screen as (typeof INTAKE_FLOW)[number]) : -1;
+  const displayedScreen = reviewScreen ?? visit?.screen;
+  const stepIndex = displayedScreen
+    ? INTAKE_FLOW.indexOf(displayedScreen as (typeof INTAKE_FLOW)[number])
+    : -1;
+  const reviewing = Boolean(reviewScreen);
+  const editingPrevious = Boolean(
+    reviewing &&
+    visit &&
+    !visit.closed &&
+    !visit.completed &&
+    INTAKE_FLOW.some((step) => step === visit.screen),
+  );
+  const previousScreen: ScreenId | null =
+    visit && !visit.closed
+      ? stepIndex > 0
+        ? INTAKE_FLOW[stepIndex - 1]
+        : displayedScreen === 'P-09' || displayedScreen === 'P-22'
+          ? 'P-06'
+          : null
+      : null;
+
+  function showStep(screen: ScreenId | null) {
+    Keyboard.dismiss();
+    setReviewScreen(screen === visit?.screen ? null : screen);
+    scroll.current?.scrollTo({ y: 0, animated: true });
+  }
+  function goBack() {
+    if (busy || saving.current) return;
+    if (previousScreen) showStep(previousScreen);
+    else if (router.canGoBack()) router.back();
+    else router.replace('/atencion-parto');
+  }
+  function reviewNext() {
+    if (!visit || busy) return;
+    const next =
+      displayedScreen === 'P-06' && emergencyScreen ? visit.screen : INTAKE_FLOW[stepIndex + 1];
+    showStep(next ?? null);
+  }
+  usePreventRemove(!allowExit && (busy || previousScreen !== null), ({ data, repeat }) => {
+    if (data.action.type !== 'GO_BACK' && data.action.type !== 'POP') {
+      setAllowExit(true);
+      repeat();
+      return;
+    }
+    goBack();
+  });
 
   return (
     <ScrollView
+      ref={scroll}
       contentContainerStyle={[
         styles.content,
         {
@@ -145,8 +219,10 @@ export function VisitScreen({
       <View style={styles.topBar}>
         <IconButton
           icon="arrow-left"
-          onPress={() => router.back()}
-          accessibilityLabel="Volver"
+          onPress={goBack}
+          disabled={busy}
+          testID="ap-previous-step"
+          accessibilityLabel="Atrás"
           style={styles.backButton}
         />
         <Text style={styles.topBarTitle}>Atención al parto</Text>
@@ -158,7 +234,9 @@ export function VisitScreen({
             {visitHeading(visit)}
           </Text>
           {visit.fields.fecha_ingreso ? (
-            <Text style={styles.contextDetail}>Ingreso: {String(visit.fields.fecha_ingreso)}</Text>
+            <Text style={styles.contextDetail}>
+              Ingreso: {formatDateTimeForDisplay(String(visit.fields.fecha_ingreso)) ?? 'Sin dato'}
+            </Text>
           ) : null}
         </View>
       ) : null}
@@ -184,9 +262,9 @@ export function VisitScreen({
         </View>
       ) : null}
       <Text style={styles.statusText} accessibilityLiveRegion="polite">
-        {message}
+        {reviewing && !editingPrevious ? '' : message}
       </Text>
-      {bothEmergenciesPositive ? (
+      {bothEmergenciesPositive && !reviewing ? (
         <Text style={styles.criticalNotice} accessibilityRole="alert">
           Los dos tamizajes son positivos. Se guardaron ambas alertas. La priorización y navegación
           simultáneas requieren una instrucción clínica aprobada; la app conserva este paso sin
@@ -194,15 +272,48 @@ export function VisitScreen({
         </Text>
       ) : null}
       {visit && !visit.completed && !bothEmergenciesPositive && (
-        <VisitStepForm
-          key={`${visit.id}-${visit.revision}`}
-          screen={visit.screen}
-          initial={visit.fields}
-          busy={busy}
-          onSave={(fields) => saveStep(fields)}
-        />
+        <View
+          style={reviewing ? styles.hidden : undefined}
+          accessibilityElementsHidden={reviewing}
+          importantForAccessibility={reviewing ? 'no-hide-descendants' : 'auto'}
+        >
+          <VisitStepForm
+            key={`${visit.id}-${visit.revision}`}
+            screen={visit.screen}
+            initial={initialFor(visit.screen)}
+            busy={busy}
+            onDraftChange={(fields) => keepDraft(visit.screen, fields)}
+            onSave={(fields) => saveStep(fields)}
+          />
+        </View>
       )}
-      {visit?.completed && noEligible ? (
+      {visit &&
+      displayedScreen &&
+      (reviewing || (visit.completed && !visit.closed && !noEligible && !emergencyScreen)) ? (
+        <View style={styles.resultCard}>
+          <Text style={styles.contextDetail}>
+            {editingPrevious ? 'Editar datos' : 'Consulta de datos guardados'}:{' '}
+            {formDefinitions.pantallas[displayedScreen].titulo}.
+          </Text>
+          <VisitStepForm
+            key={`review-${visit.id}-${displayedScreen}-${visit.revision}`}
+            screen={displayedScreen}
+            initial={initialFor(displayedScreen)}
+            busy={busy}
+            readOnly={!editingPrevious}
+            onDraftChange={(fields) => keepDraft(displayedScreen, fields)}
+            onSave={(fields) => saveStep(fields, displayedScreen)}
+          />
+          {reviewing && !editingPrevious ? (
+            <>
+              <Button testID="ap-review-next" disabled={busy} onPress={reviewNext}>
+                Siguiente
+              </Button>
+            </>
+          ) : null}
+        </View>
+      ) : null}
+      {visit?.completed && noEligible && !reviewing ? (
         <View style={styles.resultCard}>
           <Text style={styles.resultText}>
             Resultado: No elegible. Al tocar «Entendido», el registro se cierra y sale de la lista
@@ -224,7 +335,7 @@ export function VisitScreen({
           </Button>
         </View>
       ) : null}
-      {visit?.completed && emergencyScreen ? (
+      {visit?.completed && emergencyScreen && !reviewing ? (
         <View style={styles.resultCard}>
           {screenNote ? <Text style={styles.contextDetail}>{screenNote}</Text> : null}
           <Text style={styles.resultText}>
@@ -283,14 +394,15 @@ export function VisitScreen({
           ))}
         </View>
       ) : null}
-      <Button disabled={busy} onPress={() => router.back()}>
-        Volver
+      <Button testID="ap-previous-step-footer" disabled={busy} onPress={goBack}>
+        Atrás
       </Button>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  hidden: { display: 'none' },
   content: {
     flexGrow: 1,
     paddingHorizontal: designTokens.space.lg,

@@ -82,3 +82,6 @@ Departamentos y municipios se descargan una vez al primer uso del catálogo (reg
 La base contiene únicamente datos de referencia DANE, sin información de pacientes ni credenciales. No tiene vencimiento automático ni requiere red después de la primera carga. Una descarga fallida o vacía no se guarda; el usuario puede reintentar. Un registro local inválido se descarga de nuevo. Los errores de SQLite se propagan para permitir reintento, sin simular persistencia exitosa. Borrar los datos de la aplicación o reinstalarla requiere descargar de nuevo. Si FVL publica una actualización del catálogo, se deberá definir su versión e invalidación explícita; esta implementación no sondea el servidor en cada admisión.
 
 Implementación: `cached-dane-catalog.ts`, `sqlite-dane-catalog-store.ts` y composición en `auth-services.ts`.
+
+
+La lista DANE ya preparada para admisión y su índice de búsqueda también se reutilizan en memoria. El modal del selector se monta al abrirse y usa renderizado virtualizado por lotes; los 1.120 municipios permanecen disponibles para búsqueda. Esta preparación no provoca nuevas consultas al backend ni invalida SQLite. Evidencia y archivos: `docs/AP_HU01_HU05_formatos.md`, sección de DANE.

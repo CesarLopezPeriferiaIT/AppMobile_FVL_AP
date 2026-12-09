@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
-import { Button, Text, TextInput } from 'react-native-paper';
+import { Button, Text } from 'react-native-paper';
 import { useState } from 'react';
+import { DateOnlyField } from './date-only-field';
 import { colors, designTokens } from '../../../core/theme';
 import type { VisitClosure } from '../application/visit-lifecycle';
 
@@ -14,19 +15,14 @@ export function VisitClosureControls({
   const [at, setAt] = useState('');
   return (
     <View style={styles.container}>
-      <TextInput
-        mode="outlined"
-        label="Hora del desenlace conocido"
-        placeholder="AAAA-MM-DDTHH:mm:ssZ"
-        value={at}
+      <DateOnlyField
+        label="Fecha y hora del desenlace conocido"
+        includeTime
+        pickerTitle="Seleccione fecha y hora del desenlace"
+        value={at || null}
         disabled={busy}
         testID="ap-closure-time"
-        outlineColor={colors.border}
-        activeOutlineColor={colors.primary}
-        outlineStyle={styles.inputOutline}
-        textColor={colors.text}
-        style={styles.input}
-        onChangeText={setAt}
+        onChange={setAt}
       />
       <Text style={styles.help}>Registre la fecha y hora para parto, cesárea o remisión.</Text>
       <Button
@@ -91,8 +87,6 @@ export function VisitClosureControls({
 const styles = StyleSheet.create({
   container: { gap: designTokens.space.xs },
   help: { color: colors.muted, fontSize: designTokens.typography.bodySize },
-  input: { minHeight: designTokens.control.minHeight, backgroundColor: colors.surface },
-  inputOutline: { borderRadius: designTokens.radius.input },
   button: { borderRadius: designTokens.radius.button, borderColor: colors.border, margin: 0 },
   buttonContent: { minHeight: designTokens.control.minHeight },
 });

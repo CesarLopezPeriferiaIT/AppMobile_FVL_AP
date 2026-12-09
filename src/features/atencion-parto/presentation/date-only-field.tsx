@@ -7,7 +7,13 @@ import { useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import { colors, designTokens } from '../../../core/theme';
-import { formatDateOnlyForDisplay, formatDateOnlyForStorage, parseDateOnly } from './date-only';
+import {
+  formatDateOnlyForDisplay,
+  formatDateOnlyForStorage,
+  formatDateTimeForStorage,
+  parseClinicalDateTime,
+  parseDateOnly,
+} from './date-only';
 
 export function DateOnlyField({
   label,
@@ -15,16 +21,20 @@ export function DateOnlyField({
   disabled,
   onChange,
   includeTime = false,
+  testID,
+  pickerTitle,
 }: {
   readonly label: string;
   readonly value: string | null;
   readonly disabled: boolean;
   readonly onChange: (value: string) => void;
   readonly includeTime?: boolean;
+  readonly testID?: string;
+  readonly pickerTitle?: string;
 }) {
   const [iosVisible, setIosVisible] = useState(false);
   const [iosDraft, setIosDraft] = useState<Date>(new Date());
-  const timestamp = value && includeTime ? new Date(value) : null;
+  const timestamp = includeTime ? parseClinicalDateTime(value) : null;
   const validTimestamp = timestamp && Number.isFinite(timestamp.getTime()) ? timestamp : null;
   const displayValue = includeTime
     ? validTimestamp
@@ -33,7 +43,7 @@ export function DateOnlyField({
     : formatDateOnlyForDisplay(value);
 
   function commit(date: Date) {
-    onChange(includeTime ? date.toISOString() : formatDateOnlyForStorage(date));
+    onChange(includeTime ? formatDateTimeForStorage(date) : formatDateOnlyForStorage(date));
   }
 
   function openPicker() {
@@ -80,7 +90,7 @@ export function DateOnlyField({
         disabled={disabled}
         onPress={openPicker}
         style={[styles.input, disabled && styles.disabled]}
-        testID={includeTime ? 'ap-fecha_ingreso-picker' : 'ap-fecha_nacimiento-picker'}
+        testID={testID ?? (includeTime ? 'ap-fecha_ingreso-picker' : 'ap-fecha_nacimiento-picker')}
       >
         <Text style={displayValue ? styles.value : styles.placeholder}>
           {displayValue ??
@@ -106,13 +116,16 @@ export function DateOnlyField({
           <View style={styles.overlay}>
             <View style={styles.dialog}>
               <Text variant="titleMedium" style={styles.dialogTitle}>
-                {includeTime
-                  ? 'Seleccione fecha y hora de ingreso'
-                  : 'Seleccione la fecha de nacimiento'}
+                {pickerTitle ??
+                  (includeTime
+                    ? 'Seleccione fecha y hora de ingreso'
+                    : 'Seleccione la fecha de nacimiento')}
               </Text>
               <DateTimePicker
                 mode={includeTime ? 'datetime' : 'date'}
                 display="spinner"
+                locale="es-CO"
+                is24Hour
                 value={iosDraft}
                 maximumDate={new Date()}
                 onChange={(_event, selectedDate) => {

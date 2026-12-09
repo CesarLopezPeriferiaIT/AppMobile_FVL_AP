@@ -7,7 +7,7 @@
  */
 
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useState, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
@@ -24,6 +24,7 @@ export type SelectFieldProps<T extends string | number> = {
   readonly loading?: boolean;
   readonly error?: string | null;
   readonly searchable?: boolean;
+  readonly testID?: string;
 };
 
 export const SelectField = <T extends string | number>({
@@ -35,9 +36,13 @@ export const SelectField = <T extends string | number>({
   loading = false,
   error = null,
   searchable = false,
+  testID,
 }: SelectFieldProps<T>): ReactElement => {
   const [isOpen, setOpen] = useState(false);
-  const selected = options.find((option) => option.value === value)?.label ?? null;
+  const selected = useMemo(
+    () => options.find((option) => option.value === value)?.label ?? null,
+    [options, value],
+  );
   const isDisabled = disabled || loading || options.length === 0;
 
   return (
@@ -46,6 +51,7 @@ export const SelectField = <T extends string | number>({
         {label}
       </Text>
       <Pressable
+        testID={testID}
         onPress={() => setOpen(true)}
         disabled={isDisabled}
         style={[styles.input, error ? styles.inputError : null, isDisabled && styles.inputDisabled]}
@@ -73,15 +79,17 @@ export const SelectField = <T extends string | number>({
         )}
       </Pressable>
       {error ? <Notice message={error} compact inline /> : null}
-      <SelectOptionsSheet
-        visible={isOpen}
-        title={label}
-        value={value}
-        options={options}
-        searchable={searchable}
-        onSelect={onSelect}
-        onClose={() => setOpen(false)}
-      />
+      {isOpen ? (
+        <SelectOptionsSheet
+          visible={isOpen}
+          title={label}
+          value={value}
+          options={options}
+          searchable={searchable}
+          onSelect={onSelect}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </View>
   );
 };

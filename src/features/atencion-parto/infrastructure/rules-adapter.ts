@@ -6,6 +6,8 @@ export interface FieldDefinition {
   readonly ayuda?: string;
   readonly unidad?: string;
   readonly tipo: string;
+  readonly precision?: number;
+  readonly rango?: readonly number[];
   readonly opciones?: readonly string[];
   readonly requerido?: boolean;
   readonly requeridoEn?: readonly ScreenId[];

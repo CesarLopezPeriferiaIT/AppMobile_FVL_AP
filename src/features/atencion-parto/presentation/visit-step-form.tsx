@@ -1,14 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Button, Text, TextInput } from 'react-native-paper';
+import { Button, Checkbox, Text, TextInput } from 'react-native-paper';
 import { colors, designTokens } from '../../../core/theme';
 import { getAuthServices } from '../../authentication/infrastructure/auth-services';
-import type { Municipality } from '../../authentication/domain/registration';
 import { SelectField } from '../../authentication/presentation/components/select-field';
 import type { SelectOption } from '../../authentication/presentation/components/select-options-sheet';
 import type { Capture, ScreenId } from '../domain/visit';
 import { formDefinitions, isFieldRequired, isFieldVisible } from '../infrastructure/rules-adapter';
 import { DateOnlyField } from './date-only-field';
+import { clinicalNumberHint, parseClinicalNumber } from './clinical-number';
+import { formatDateTimeForStorage } from './date-only';
+import { municipalityOptionsFor } from './municipality-options';
+
+const presentationLabels: Readonly<Record<string, string>> = {
+  Cefálica: 'Cefálica (de cabeza)',
+  Podálica: 'Podálica (de nalgas o pies)',
+  Transversa: 'Transversa (atravesado)',
+};
+
+const emptyMunicipalityOptions: readonly SelectOption<string>[] = [];
 
 type MunicipalityCatalogState =
   | { readonly status: 'idle' | 'loading' }
@@ -20,16 +30,21 @@ export function VisitStepForm({
   initial,
   busy,
   onSave,
+  readOnly = false,
+  onDraftChange,
 }: {
   readonly screen: ScreenId;
   readonly initial: Capture;
   readonly busy: boolean;
+  readonly readOnly?: boolean;
+  readonly onDraftChange?: (fields: Capture) => void;
   readonly onSave: (fields: Capture) => Promise<void>;
 }) {
+  const controlsDisabled = busy || readOnly;
   const [values, setValues] = useState<Capture>(() =>
-    screen === 'P-02'
+    screen === 'P-02' && !readOnly
       ? {
-          fecha_ingreso: new Date().toISOString(),
+          fecha_ingreso: formatDateTimeForStorage(new Date()),
           ...initial,
         }
       : initial,
@@ -37,18 +52,30 @@ export function VisitStepForm({
   const [municipalityCatalog, setMunicipalityCatalog] = useState<MunicipalityCatalogState>({
     status: 'idle',
   });
+  const [formatErrors, setFormatErrors] = useState<Record<string, string>>({});
   const [municipalityRetry, setMunicipalityRetry] = useState(0);
   const definition = formDefinitions.pantallas[screen];
   const municipalityOptions =
-    municipalityCatalog.status === 'loaded' ? municipalityCatalog.options : [];
+    municipalityCatalog.status === 'loaded'
+      ? municipalityCatalog.options
+      : emptyMunicipalityOptions;
+  const municipalityValue = typeof values.municipio === 'string' ? values.municipio : null;
+  const municipalityChoices = useMemo(
+    () =>
+      municipalityValue && !municipalityOptions.some((option) => option.value === municipalityValue)
+        ? [{ value: municipalityValue, label: municipalityValue }, ...municipalityOptions]
+        : municipalityOptions,
+    [municipalityValue, municipalityOptions],
+  );
   const municipalityLoading =
+    !readOnly &&
     screen === 'P-02' &&
     (municipalityCatalog.status === 'idle' || municipalityCatalog.status === 'loading');
   const municipalityError =
     municipalityCatalog.status === 'error' ? municipalityCatalog.message : null;
 
   useEffect(() => {
-    if (screen !== 'P-02') return undefined;
+    if (screen !== 'P-02' || readOnly) return undefined;
     let active = true;
 
     void (async () => {
@@ -58,10 +85,7 @@ export function VisitStepForm({
           catalog.departments(),
           catalog.municipalities(),
         ]);
-        const departmentNames = new Map(
-          departments.map((department) => [department.code, department.name]),
-        );
-        const options = toMunicipalityOptions(municipalities, departmentNames);
+        const options = municipalityOptionsFor(departments, municipalities);
         if (!active) return;
         setMunicipalityCatalog(
           options.length === 0
@@ -82,7 +106,7 @@ export function VisitStepForm({
     return () => {
       active = false;
     };
-  }, [screen, municipalityRetry]);
+  }, [screen, municipalityRetry, readOnly]);
   function setField(name: string, value: Capture[string]) {
     const next = { ...values, [name]: value };
     if (name === 'peso_no_disponible' && value === true) next.peso_kg = null;
@@ -91,7 +115,29 @@ export function VisitStepForm({
       next.peso_kg = null;
       next.talla_cm = null;
     }
+    if (name === 'sin_pulsioximetro' && value === true) next.spo2 = null;
+    setFormatErrors((previous) => {
+      const remaining = { ...previous };
+      delete remaining[name];
+      return remaining;
+    });
     setValues(next);
+    onDraftChange?.(next);
+  }
+  function save() {
+    if (readOnly) return;
+    const normalized = { ...values };
+    const errors: Record<string, string> = {};
+    for (const name of definition.campos) {
+      const field = formDefinitions.campos[name];
+      if (!field || !isFieldVisible(name, values) || !['entero', 'decimal'].includes(field.tipo))
+        continue;
+      const parsed = parseClinicalNumber(values[name] as string | number | null, field);
+      if (parsed.error !== undefined) errors[name] = parsed.error;
+      else normalized[name] = parsed.value;
+    }
+    setFormatErrors(errors);
+    if (Object.keys(errors).length === 0) void onSave(normalized);
   }
   return (
     <View style={styles.card}>
@@ -104,33 +150,28 @@ export function VisitStepForm({
         if (!field || !isFieldVisible(name, values)) return null;
         const options = field.tipo === 'booleano' ? [true, false] : field.opciones;
         const label = field.unidad ? `${field.etiqueta} (${field.unidad})` : field.etiqueta;
+        const numeric = ['entero', 'decimal'].includes(field.tipo);
         const required = isFieldRequired(name, screen, values);
-        const municipalityValue =
-          name === 'municipio' && typeof values[name] === 'string' ? values[name] : null;
-        const municipalityChoices =
-          municipalityValue &&
-          !municipalityOptions.some((option) => option.value === municipalityValue)
-            ? [{ value: municipalityValue, label: municipalityValue }, ...municipalityOptions]
-            : municipalityOptions;
+        const displayLabel = required ? `${label} *` : label;
         return (
           <View key={name} style={styles.field}>
             {field.ayuda ? <Text style={styles.help}>{field.ayuda}</Text> : null}
             {field.tipo === 'fecha' || (screen === 'P-02' && name === 'fecha_ingreso') ? (
               <DateOnlyField
                 includeTime={name === 'fecha_ingreso'}
-                label={`${label} · ${required ? 'Obligatorio' : 'Opcional'}`}
+                label={displayLabel}
                 value={typeof values[name] === 'string' ? values[name] : null}
-                disabled={busy}
+                disabled={controlsDisabled}
                 onChange={(value) => setField(name, value)}
               />
             ) : screen === 'P-02' && name === 'municipio' ? (
               <>
                 <SelectField
-                  label={`${label} · ${required ? 'Obligatorio' : 'Opcional'}`}
+                  label={displayLabel}
                   value={municipalityValue}
                   options={municipalityChoices}
                   onSelect={(value) => setField(name, value)}
-                  disabled={busy}
+                  disabled={controlsDisabled}
                   loading={municipalityLoading}
                   error={municipalityError}
                   searchable
@@ -138,7 +179,7 @@ export function VisitStepForm({
                 {municipalityError ? (
                   <Button
                     mode="text"
-                    disabled={busy || municipalityLoading}
+                    disabled={controlsDisabled || municipalityLoading}
                     onPress={() => {
                       setMunicipalityCatalog({ status: 'loading' });
                       setMunicipalityRetry((attempt) => attempt + 1);
@@ -149,83 +190,113 @@ export function VisitStepForm({
                   </Button>
                 ) : null}
               </>
+            ) : field.tipo === 'lista' ? (
+              <>
+                <SelectField
+                  testID={`ap-${name}-select`}
+                  label={displayLabel}
+                  value={typeof values[name] === 'string' ? values[name] : null}
+                  options={(field.opciones ?? []).map((option) => ({
+                    value: option,
+                    label:
+                      name === 'presentacion' ? (presentationLabels[option] ?? option) : option,
+                  }))}
+                  disabled={controlsDisabled}
+                  onSelect={(value) => setField(name, value)}
+                />
+                {!required && values[name] != null ? (
+                  <Button
+                    testID={`ap-${name}-clear`}
+                    disabled={controlsDisabled}
+                    onPress={() => setField(name, null)}
+                  >
+                    Limpiar selección
+                  </Button>
+                ) : null}
+              </>
             ) : options ? (
               <>
-                <Text style={styles.label}>
-                  {label}
-                  {required ? ' · Obligatorio' : ' · Opcional'}
-                </Text>
+                <Text style={styles.label}>{displayLabel}</Text>
                 <View style={styles.choices}>
                   {options.map((option) => {
                     const selected = values[name] === option;
+                    const optionLabel =
+                      typeof option === 'boolean' ? (option ? 'Sí' : 'No') : option;
                     return (
-                      <Button
+                      <Checkbox.Item
                         key={String(option)}
-                        disabled={busy}
+                        label={optionLabel}
+                        status={selected ? 'checked' : 'unchecked'}
+                        disabled={controlsDisabled}
                         testID={`ap-${name}-${String(option)}`}
-                        accessibilityState={{ selected }}
-                        mode={selected ? 'contained' : 'outlined'}
-                        buttonColor={selected ? colors.accent : colors.surface}
-                        textColor={colors.primary}
-                        style={styles.optionButton}
-                        contentStyle={styles.controlContent}
+                        position="leading"
+                        color={colors.primary}
+                        uncheckedColor={colors.muted}
+                        labelStyle={styles.choiceLabel}
+                        style={[styles.choice, selected && styles.choiceSelected]}
                         onPress={() => setField(name, option as Capture[string])}
-                      >
-                        {typeof option === 'boolean' ? (option ? 'Sí' : 'No') : option}
-                      </Button>
+                      />
                     );
                   })}
                 </View>
               </>
             ) : (
-              <TextInput
-                mode="outlined"
-                label={label}
-                disabled={busy}
-                testID={`ap-${name}-input`}
-                placeholder={field.tipo === 'fechaHora' ? 'AAAA-MM-DDTHH:mm:ss±HH:mm' : undefined}
-                value={
-                  values[name] === null || values[name] === undefined ? '' : String(values[name])
-                }
-                keyboardType={
-                  ['entero', 'decimal'].includes(field.tipo) ? 'decimal-pad' : 'default'
-                }
-                outlineColor={colors.border}
-                activeOutlineColor={colors.primary}
-                outlineStyle={styles.inputOutline}
-                textColor={colors.text}
-                style={styles.input}
-                onChangeText={(text) =>
-                  setField(
-                    name,
-                    text === ''
-                      ? null
-                      : ['entero', 'decimal'].includes(field.tipo)
-                        ? Number(text.replace(',', '.'))
-                        : text,
-                  )
-                }
-              />
+              <>
+                <TextInput
+                  mode="outlined"
+                  label={displayLabel}
+                  disabled={controlsDisabled}
+                  testID={`ap-${name}-input`}
+                  placeholder={
+                    numeric ? (field.tipo === 'entero' ? 'Ej.: 0' : 'Ej.: 37,5') : undefined
+                  }
+                  error={Boolean(formatErrors[name])}
+                  accessibilityLabel={displayLabel}
+                  autoCorrect={numeric ? false : undefined}
+                  value={
+                    values[name] === null || values[name] === undefined ? '' : String(values[name])
+                  }
+                  keyboardType={
+                    field.tipo === 'entero'
+                      ? 'number-pad'
+                      : field.tipo === 'decimal'
+                        ? 'decimal-pad'
+                        : 'default'
+                  }
+                  outlineColor={colors.border}
+                  activeOutlineColor={colors.primary}
+                  outlineStyle={styles.inputOutline}
+                  textColor={colors.text}
+                  style={styles.input}
+                  onChangeText={(text) => setField(name, text === '' ? null : text)}
+                />
+                {numeric ? <Text style={styles.help}>{clinicalNumberHint(field)}</Text> : null}
+                {formatErrors[name] ? (
+                  <Text style={styles.fieldError} accessibilityRole="alert">
+                    {formatErrors[name]}
+                  </Text>
+                ) : null}
+              </>
             )}
           </View>
         );
       })}
-      <Button
-        mode="contained"
-        buttonColor={colors.primary}
-        textColor={colors.surface}
-        loading={busy}
-        disabled={busy}
-        testID="ap-save-step"
-        style={styles.primaryButton}
-        contentStyle={styles.controlContent}
-        onPress={() => {
-          void onSave(values);
-        }}
-      >
-        Guardar y continuar
-      </Button>
-      {screen === 'P-01' ? (
+      {!readOnly ? (
+        <Button
+          mode="contained"
+          buttonColor={colors.primary}
+          textColor={colors.surface}
+          loading={busy}
+          disabled={controlsDisabled}
+          testID="ap-save-step"
+          style={styles.primaryButton}
+          contentStyle={styles.controlContent}
+          onPress={save}
+        >
+          Guardar y continuar
+        </Button>
+      ) : null}
+      {screen === 'P-01' && !readOnly ? (
         <View style={styles.hintCard}>
           <Button
             mode="outlined"
@@ -268,12 +339,27 @@ const styles = StyleSheet.create({
   },
   field: { gap: designTokens.space.xs },
   help: { color: colors.muted, fontSize: designTokens.typography.secondarySize, lineHeight: 18 },
+  fieldError: { color: colors.critical },
   label: {
     color: colors.text,
     fontSize: designTokens.typography.labelSize,
     fontWeight: '700',
   },
-  choices: { gap: designTokens.space.xs },
+  choices: { gap: designTokens.space.xs, flexDirection: 'row', flexWrap: 'wrap' },
+  choice: {
+    minHeight: designTokens.control.minHeight,
+    minWidth: 100,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: designTokens.radius.input,
+  },
+  choiceSelected: { backgroundColor: colors.accent, borderColor: colors.primary },
+  choiceLabel: {
+    color: colors.text,
+    fontSize: designTokens.typography.bodySize,
+    textAlign: 'left',
+  },
   optionButton: {
     borderRadius: designTokens.radius.button,
     borderColor: colors.border,
@@ -294,17 +380,3 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
 });
-
-function toMunicipalityOptions(
-  municipalities: readonly Municipality[],
-  departmentNames: ReadonlyMap<string, string>,
-): readonly SelectOption<string>[] {
-  return municipalities
-    .map((municipality) => {
-      const department =
-        departmentNames.get(municipality.departmentCode) ?? municipality.departmentCode;
-      const label = `${municipality.name} · ${department} (${municipality.code})`;
-      return { value: label, label };
-    })
-    .sort((first, second) => first.label.localeCompare(second.label, 'es-CO'));
-}

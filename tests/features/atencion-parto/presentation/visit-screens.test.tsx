@@ -1,3 +1,5 @@
+import { VisitClosureControls } from '../../../../src/features/atencion-parto/presentation/visit-closure-controls';
+import { formatDateTimeForStorage } from '../../../../src/features/atencion-parto/presentation/date-only';
 import { Platform } from 'react-native';
 import { createRulesAdapter } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
@@ -85,7 +87,8 @@ it('captures typed eligibility values and preserves explicit No answers', async 
   await fireEvent.changeText(screen.getByTestId('ap-eg_dias-input'), '2');
   await fireEvent.press(screen.getByTestId('ap-embarazo_gemelar-false'));
   await fireEvent.press(screen.getByTestId('ap-cesarea_previa-false'));
-  await fireEvent.press(screen.getByTestId('ap-presentacion-Cefálica'));
+  await fireEvent.press(screen.getByTestId('ap-presentacion-select'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Cefálica (de cabeza)' }));
   await fireEvent.press(screen.getByTestId('ap-save-step'));
   expect(save).toHaveBeenCalledWith({
     eg_semanas: 38,
@@ -104,7 +107,7 @@ it('loads the DANE catalog in admission and lets the user search and select a mu
   await render(<VisitStepForm screen="P-02" initial={{}} busy={false} onSave={save} />);
 
   const field = await screen.findByRole('button', {
-    name: 'Municipio registrado en el catálogo DANE · Opcional',
+    name: 'Municipio registrado en el catálogo DANE',
   });
   await fireEvent.press(field);
 
@@ -156,7 +159,8 @@ it('keeps the P-01 emergency action visible but inactive for a new visit', async
   await fireEvent.changeText(screen.getByTestId('ap-eg_dias-input'), '0');
   await fireEvent.press(screen.getByTestId('ap-embarazo_gemelar-false'));
   await fireEvent.press(screen.getByTestId('ap-cesarea_previa-false'));
-  await fireEvent.press(screen.getByTestId('ap-presentacion-Cefálica'));
+  await fireEvent.press(screen.getByTestId('ap-presentacion-select'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Cefálica (de cabeza)' }));
   expect(screen.getByTestId('ap-emergency-entry').props.onPress).toBeUndefined();
   await fireEvent.press(screen.getByTestId('ap-emergency-entry'));
 });
@@ -195,10 +199,212 @@ it('selects admission date and time, stores a complete ISO timestamp and passes 
   expect(screen.getByText('09/12/2026 09:30')).toBeTruthy();
   await fireEvent.press(screen.getByTestId('ap-save-step'));
   const fields = save.mock.calls[0][0] as unknown as Record<string, string | number>;
-  expect(fields.fecha_ingreso).toBe(selected.toISOString());
+  expect(fields.fecha_ingreso).toBe(formatDateTimeForStorage(selected));
   const rules = createRulesAdapter('AP-base-1.3.0', () => new Date(2026, 11, 10).toISOString());
   const result = await rules.evaluate('P-02', fields);
   expect(result.errors).toEqual([]);
   expect(result.derivedFields).toEqual(expect.objectContaining({ edad_anios: 27 }));
   jest.restoreAllMocks();
 });
+
+it('preserves the decimal separator while typing and submits JSON numbers with the existing clinical keys', async () => {
+  const save = jest.fn(async () => undefined);
+  await render(
+    <VisitStepForm
+      screen="P-03"
+      initial={{ tas: 120, tad: 80, fc_materna: 80, fr: 18, spo2: 98, talla_cm: 160 }}
+      busy={false}
+      onSave={save}
+    />,
+  );
+  await fireEvent.changeText(screen.getByTestId('ap-temperatura-input'), '37,');
+  expect(screen.getByTestId('ap-temperatura-input').props.value).toBe('37,');
+  await fireEvent.changeText(screen.getByTestId('ap-temperatura-input'), '37,9');
+  await fireEvent.changeText(screen.getByTestId('ap-peso_kg-input'), '70.5');
+  await fireEvent.press(screen.getByTestId('ap-save-step'));
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({ temperatura: 37.9, peso_kg: 70.5, talla_cm: 160 }),
+  );
+  expect(screen.getByTestId('ap-talla_cm-input').props.keyboardType).toBe('number-pad');
+  expect(screen.getByTestId('ap-temperatura-input').props.keyboardType).toBe('decimal-pad');
+});
+
+it.each([
+  ['dilatacion', '4.5', 'Ingrese un número entero, sin decimales.'],
+  ['borramiento', '30,5', 'Ingrese un número entero, sin decimales.'],
+])('prevents a fractional %s without truncation', async (name, value, message) => {
+  const save = jest.fn(async () => undefined);
+  await render(<VisitStepForm screen="P-04" initial={{}} busy={false} onSave={save} />);
+  await fireEvent.changeText(screen.getByTestId(`ap-${name}-input`), value);
+  await fireEvent.press(screen.getByTestId('ap-save-step'));
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByText(message)).toBeTruthy();
+  await fireEvent.changeText(screen.getByTestId(`ap-${name}-input`), '4');
+  await fireEvent.press(screen.getByTestId('ap-save-step'));
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ [name]: 4 }));
+});
+
+it('rejects extra precision instead of rounding and accepts a corrected temperature', async () => {
+  const save = jest.fn(async () => undefined);
+  await render(<VisitStepForm screen="P-03" initial={{}} busy={false} onSave={save} />);
+  await fireEvent.changeText(screen.getByTestId('ap-temperatura-input'), '37,95');
+  await fireEvent.press(screen.getByTestId('ap-save-step'));
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByText('Ingrese como máximo 1 decimal, sin redondear el dato.')).toBeTruthy();
+  await fireEvent.changeText(screen.getByTestId('ap-temperatura-input'), '37,9');
+  await fireEvent.press(screen.getByTestId('ap-save-step'));
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ temperatura: 37.9 }));
+});
+
+it('uses independent unavailability checkboxes, preserves available measurements and clears hidden values', async () => {
+  const save = jest.fn(async () => undefined);
+  await render(
+    <VisitStepForm
+      screen="P-03"
+      initial={{ peso_kg: 70, talla_cm: 160, spo2: 98 }}
+      busy={false}
+      onSave={save}
+    />,
+  );
+  await fireEvent.press(screen.getByTestId('ap-peso_no_disponible-true'));
+  await fireEvent.press(screen.getByTestId('ap-sin_pulsioximetro-true'));
+  expect(screen.queryByTestId('ap-peso_kg-input')).toBeNull();
+  expect(screen.queryByTestId('ap-spo2-input')).toBeNull();
+  await fireEvent.press(screen.getByTestId('ap-save-step'));
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      peso_no_disponible: true,
+      peso_kg: null,
+      talla_cm: 160,
+      sin_pulsioximetro: true,
+      spo2: null,
+    }),
+  );
+  await fireEvent.press(screen.getByTestId('ap-peso_no_disponible-false'));
+  expect(screen.getByTestId('ap-peso_kg-input').props.value).toBe('');
+});
+
+it('allows clearing optional membranes while keeping required choices exclusive', async () => {
+  const save = jest.fn(async () => undefined);
+  await render(<VisitStepForm screen="P-04" initial={{}} busy={false} onSave={save} />);
+  await fireEvent.press(screen.getByTestId('ap-membranas-select'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Rotas' }));
+  await fireEvent.press(screen.getByTestId('ap-membranas-select'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Íntegras' }));
+  await fireEvent.press(screen.getByTestId('ap-save-step'));
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ membranas: 'Íntegras' }));
+  await fireEvent.press(screen.getByTestId('ap-membranas-clear'));
+  await fireEvent.press(screen.getByTestId('ap-save-step'));
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ membranas: null }));
+});
+
+it('HU-03 selects a closure date and time without typing ISO and keeps unknown available', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const close = jest.fn(async () => undefined);
+  await render(<VisitClosureControls busy={false} onClose={close} />);
+  await fireEvent.press(screen.getByTestId('ap-close-unknown'));
+  expect(close).toHaveBeenCalledWith({ kind: 'unknown' });
+  await fireEvent.press(screen.getByTestId('ap-closure-time'));
+  const selected = new Date(2026, 11, 9, 8, 10);
+  await act(async () => {
+    jest.mocked(DateTimePickerAndroid.open).mock.calls.at(-1)![0].onChange!(
+      { type: 'set' } as never,
+      selected,
+    );
+    jest.mocked(DateTimePickerAndroid.open).mock.calls.at(-1)![0].onChange!(
+      { type: 'set' } as never,
+      selected,
+    );
+  });
+  expect(screen.getByText('09/12/2026 08:10')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('ap-close-referral'));
+  expect(close).toHaveBeenLastCalledWith({
+    kind: 'referral',
+    at: formatDateTimeForStorage(selected),
+  });
+  jest.restoreAllMocks();
+});
+
+it('iOS preserves the ISO contract when confirming its localized date and time picker', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const save = jest.fn(async () => undefined);
+  const initial = new Date(2026, 11, 9, 8, 10);
+  await render(
+    <VisitStepForm
+      screen="P-02"
+      initial={{ fecha_ingreso: initial.toISOString() }}
+      busy={false}
+      onSave={save}
+    />,
+  );
+  await fireEvent.press(screen.getByTestId('ap-fecha_ingreso-picker'));
+  expect(screen.getByText('Seleccione fecha y hora de ingreso')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Usar fecha'));
+  await fireEvent.press(screen.getByTestId('ap-save-step'));
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({ fecha_ingreso: formatDateTimeForStorage(initial) }),
+  );
+  jest.restoreAllMocks();
+});
+
+it.each([
+  ['P-01', 'embarazo_gemelar'],
+  ['P-01', 'cesarea_previa'],
+  ['P-03', 'sin_pulsioximetro'],
+  ['P-03', 'peso_no_disponible'],
+  ['P-03', 'talla_no_disponible'],
+  ['P-06', 'sangrado_tamizaje'],
+  ['P-06', 'prolapso_tamizaje'],
+] as const)(
+  '%s %s provides exclusive Yes/No checkboxes and preserves boolean false',
+  async (step, name) => {
+    const save = jest.fn(async () => undefined);
+    await render(<VisitStepForm screen={step} initial={{}} busy={false} onSave={save} />);
+    await fireEvent.press(screen.getByTestId(`ap-${name}-true`));
+    await fireEvent.press(screen.getByTestId('ap-save-step'));
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ [name]: true }));
+    await fireEvent.press(screen.getByTestId(`ap-${name}-false`));
+    await fireEvent.press(screen.getByTestId(`ap-${name}-false`));
+    await fireEvent.press(screen.getByTestId('ap-save-step'));
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ [name]: false }));
+  },
+);
+
+it.each([
+  ['Cefálica (de cabeza)', 'Cefálica', true],
+  ['Podálica (de nalgas o pies)', 'Podálica', false],
+  ['Transversa (atravesado)', 'Transversa', false],
+] as const)(
+  'selects presentation %s from a list and preserves its canonical clinical value',
+  async (optionLabel, value, eligible) => {
+    const save = jest.fn(async () => undefined);
+    await render(
+      <VisitStepForm
+        screen="P-01"
+        initial={{ eg_semanas: 38, eg_dias: 2, embarazo_gemelar: false, cesarea_previa: false }}
+        busy={false}
+        onSave={save}
+      />,
+    );
+    expect(screen.queryByTestId(`ap-presentacion-${value}`)).toBeNull();
+    expect(screen.queryByTestId('ap-presentacion-clear')).toBeNull();
+    await fireEvent.press(screen.getByTestId('ap-presentacion-select'));
+    expect(screen.getByRole('button', { name: 'Cefálica (de cabeza)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Podálica (de nalgas o pies)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Transversa (atravesado)' })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: optionLabel }));
+    await fireEvent.press(screen.getByTestId('ap-save-step'));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ presentacion: value }));
+    const captured = (
+      save.mock.calls[0] as unknown as [
+        Parameters<ReturnType<typeof createRulesAdapter>['evaluate']>[1],
+      ]
+    )[0];
+    const decision = createRulesAdapter('AP-base-1.3.0', () => '2026-12-09T12:00:00Z').evaluate(
+      'P-01',
+      captured,
+    );
+    expect(decision.errors).toEqual([]);
+    expect(decision.eligible).toBe(eligible);
+  },
+);

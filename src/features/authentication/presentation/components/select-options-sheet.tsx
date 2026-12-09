@@ -9,7 +9,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { ReactElement } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, Text, TextInput } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,6 +17,18 @@ import { colors, designTokens } from '../../../../core/theme';
 import { AUTH_TEXTS } from '../auth-texts';
 
 const SHEET_BOTTOM_SPACING = 24;
+const normalizedOptions = new WeakMap<
+  readonly SelectOption<string | number>[],
+  readonly string[]
+>();
+
+function searchKeys(options: readonly SelectOption<string | number>[]): readonly string[] {
+  const saved = normalizedOptions.get(options);
+  if (saved) return saved;
+  const keys = options.map((option) => normalize(option.label));
+  normalizedOptions.set(options, keys);
+  return keys;
+}
 
 export type SelectOption<T extends string | number> = {
   readonly value: T;
@@ -45,10 +57,14 @@ export const SelectOptionsSheet = <T extends string | number>({
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   const normalizedQuery = normalize(query);
-  const visibleOptions =
-    searchable && normalizedQuery
-      ? options.filter((option) => normalize(option.label).includes(normalizedQuery))
-      : options;
+  const searchIndex = useMemo(() => (searchable ? searchKeys(options) : []), [options, searchable]);
+  const visibleOptions = useMemo(
+    () =>
+      searchable && normalizedQuery
+        ? options.filter((_option, index) => searchIndex[index].includes(normalizedQuery))
+        : options,
+    [searchable, normalizedQuery, searchIndex, options],
+  );
 
   function close() {
     setQuery('');
@@ -80,6 +96,9 @@ export const SelectOptionsSheet = <T extends string | number>({
         ) : null}
         <FlatList
           data={visibleOptions}
+          initialNumToRender={12}
+          maxToRenderPerBatch={12}
+          windowSize={5}
           keyExtractor={(option) => String(option.value)}
           style={styles.list}
           keyboardShouldPersistTaps="handled"
