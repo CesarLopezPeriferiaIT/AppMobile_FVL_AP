@@ -35,6 +35,7 @@ export function VisitScreen({
   const scroll = useRef<ScrollViewInstance>(null);
   const [message, setMessage] = useState('Preparando la visita…');
   const [busy, setBusy] = useState(false);
+  const [transferPreparation, setTransferPreparation] = useState(false);
   const [closureAt, setClosureAt] = useState('');
   const [drafts, setDrafts] = useState<Partial<Record<ScreenId, Capture>>>({});
   const services = useRef<VisitServices | null>(null);

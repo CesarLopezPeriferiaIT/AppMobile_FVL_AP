@@ -62,7 +62,6 @@ const fetal = {
   variabilidad: 'Normal',
   aceleraciones: 'Presentes',
   desaceleraciones: 'Ninguna',
-  categoria_fetal: 'I',
 };
 const triage = { sangrado_tamizaje: false, prolapso_tamizaje: false };
 const gyn = { contracciones_10: 3, duracion_contracciones: 40, dilatacion: 4 };
@@ -175,8 +174,8 @@ it('HU-01/02/04/05 captures through real forms and HU-03 resumes after closing a
     }
     expect(visit).toMatchObject({
       revision: 6,
-      screen: 'P-04',
-      completed: true,
+      screen: 'P-07',
+      completed: false,
       closed: false,
       eligible: true,
     });

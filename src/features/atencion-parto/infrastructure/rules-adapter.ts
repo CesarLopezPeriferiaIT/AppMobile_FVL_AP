@@ -25,7 +25,7 @@ interface Engine {
     state: unknown,
     screen: ScreenId,
     input: Capture,
-    options: { ahora: string },
+    options: { ahora: string; camposNoExigibles?: readonly string[] },
   ): {
     estado: string;
     reglasDisparadas: string[];
@@ -60,6 +60,15 @@ export function isFieldVisible(name: string, fields: Capture): boolean {
 
 export function isFieldRequired(name: string, screen: ScreenId, fields: Capture): boolean {
   const field = formDefinitions.campos[name];
+  const singlePositiveTamizaje =
+    screen === 'P-06' &&
+    ((fields.sangrado_tamizaje === true &&
+      fields.prolapso_tamizaje !== true &&
+      name === 'prolapso_tamizaje') ||
+      (fields.prolapso_tamizaje === true &&
+        fields.sangrado_tamizaje !== true &&
+        name === 'sangrado_tamizaje'));
+  if (singlePositiveTamizaje) return false;
   return Boolean(
     field &&
     (field.requerido ||
@@ -87,8 +96,34 @@ export function createRulesAdapter(
         Object.entries(fields).filter(([key]) => !names.includes(key)),
       );
       const evaluatedAt = now();
+      const fetalCategoryPending =
+        screen === 'P-05' &&
+        typeof fields.fcf === 'number' &&
+        (fields.categoria_fetal === null ||
+          fields.categoria_fetal === undefined ||
+          fields.categoria_fetal === '');
+      const bleedingGatePending =
+        screen === 'P-06' &&
+        fields.sangrado_tamizaje === true &&
+        !bleedingThresholdValidated &&
+        fields.prolapso_tamizaje !== true;
+      const prolapsePositiveWithoutBleeding =
+        screen === 'P-06' && fields.prolapso_tamizaje === true && fields.sangrado_tamizaje !== true;
+      const hasAnyPositive =
+        screen === 'P-06' &&
+        (fields.sangrado_tamizaje === true || fields.prolapso_tamizaje === true);
+      const fieldsNotRequired = [
+        ...(fetalCategoryPending ? ['categoria_fetal'] : []),
+        ...(hasAnyPositive && fields.prolapso_tamizaje === true && fields.sangrado_tamizaje !== true
+          ? ['sangrado_tamizaje']
+          : []),
+        ...(hasAnyPositive && fields.sangrado_tamizaje === true && fields.prolapso_tamizaje !== true
+          ? ['prolapso_tamizaje']
+          : []),
+      ];
       const decision = engine.evaluar(engine.crearEstado(screen, previous), screen, input, {
         ahora: evaluatedAt,
+        camposNoExigibles: fieldsNotRequired,
       });
       const eligibility =
         decision.resultados.find((result) => result.campo === 'elegibilidad')?.valor ??
@@ -113,6 +148,27 @@ export function createRulesAdapter(
       const derivedFields = Object.fromEntries(
         decision.resultados.map((result) => [result.campo, result.valor as Capture[string]]),
       );
+      const alerts = decision.alertas
+        .filter((alert) => !(bleedingPositiveWithoutThreshold && alert.codigo === 'MSG-09'))
+        .map((alert) => {
+          if (alert.codigo === 'MSG-10' && prolapsePositiveWithoutBleeding)
+            return messageText['MSG-10'];
+          if (alert.codigo === 'MSG-11' && screen === 'P-09') return messageText['MSG-11'];
+          return alert.mensaje;
+        });
+      if (bleedingPositiveWithoutThreshold) {
+        alerts.push(
+          'El umbral gestacional para activar el protocolo de hemorragia sigue pendiente de validación. Se conserva la respuesta y se mantiene este paso.',
+        );
+      }
+      if (fetalCategoryPending) alerts.push(fetalCategoryMessage);
+      if (
+        prolapsePositiveWithoutBleeding &&
+        fields.sangrado_tamizaje !== false &&
+        !decision.alertas.some((alert) => alert.codigo === 'MSG-10')
+      ) {
+        alerts.push(messageText['MSG-10']);
+      }
       return {
         errors:
           decision.estado === 'invalido'
@@ -122,9 +178,14 @@ export function createRulesAdapter(
               })
             : [],
         alerts: [
-          ...decision.alertas.map((alert) => alert.mensaje),
-          ...(decision.estado === 'pendiente' ? [decision.explicacion.motivo] : []),
+          ...alerts,
+          ...(decision.estado === 'pendiente' &&
+          !bleedingPositiveWithoutThreshold &&
+          !prolapsePositiveWithoutBleeding
+            ? [decision.explicacion.motivo]
+            : []),
         ],
+        guidance: decision.conductas.map((conducta) => conducta.mensaje),
         eligible,
         nextScreen,
         complete:
@@ -140,7 +201,7 @@ export function createRulesAdapter(
                 fecha_inicio_emergencia: fields.fecha_inicio_emergencia ?? evaluatedAt,
               }
             : {}),
-          ...(screen === 'P-06' && fields.sangrado_tamizaje === true
+          ...(screen === 'P-06' && fields.sangrado_tamizaje === true && bleedingThresholdValidated
             ? { dilatacion_no_evaluada_por_sangrado: true }
             : {}),
         },

@@ -32,6 +32,7 @@ export async function saveVisitStep(
     completed: evaluation.complete,
     eligible: evaluation.eligible ?? visit.eligible,
     alerts: evaluation.alerts,
+    guidance: evaluation.guidance ?? [],
   };
   await repository.save(
     updated,

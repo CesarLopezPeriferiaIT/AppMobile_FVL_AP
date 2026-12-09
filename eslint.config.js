@@ -55,6 +55,12 @@ module.exports = defineConfig([
   expoConfig,
   prettierRecommended,
   {
+    // Windows (CRLF) y Unix (LF) deben validar sin reescribir los finales de línea del checkout.
+    rules: {
+      'prettier/prettier': ['error', { endOfLine: 'auto' }],
+    },
+  },
+  {
     ignores: ['dist/*', 'ios/*', 'android/*', 'coverage/*', '.expo/*'],
   },
   {

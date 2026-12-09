@@ -148,6 +148,19 @@ export function VisitStepForm({
       {definition.campos.map((name) => {
         const field = formDefinitions.campos[name];
         if (!field || !isFieldVisible(name, values)) return null;
+        if (name === 'categoria_fetal' && (screen === 'P-05' || screen === 'P-07')) {
+          const category = values[name];
+          return (
+            <View key={name} style={{ gap: 4 }}>
+              <Text>{field.etiqueta}</Text>
+              <Text accessibilityLabel={field.etiqueta}>
+                {typeof category === 'string' && category.length > 0
+                  ? category
+                  : 'La categoría se mostrará cuando exista una regla clínica aprobada que pueda calcularla.'}
+              </Text>
+            </View>
+          );
+        }
         const options = field.tipo === 'booleano' ? [true, false] : field.opciones;
         const label = field.unidad ? `${field.etiqueta} (${field.unidad})` : field.etiqueta;
         const numeric = ['entero', 'decimal'].includes(field.tipo);
