@@ -1,3 +1,7 @@
+import { LaborReview } from './labor-review';
+import { PartogramScreen } from './partogram-screen';
+import type { LaborAction } from '../application/partogram';
+import { laborDestination } from '../domain/partogram';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -75,6 +79,7 @@ export function VisitScreen({
   const scroll = useRef<ScrollViewInstance>(null);
   const [message, setMessage] = useState('Preparando la visita…');
   const [busy, setBusy] = useState(false);
+  const [partogramDirty, setPartogramDirty] = useState(false);
   const [transferPreparation, setTransferPreparation] = useState(false);
   const [closureAt, setClosureAt] = useState('');
   const [drafts, setDrafts] = useState<Partial<Record<ScreenId, Capture>>>({});
@@ -189,6 +194,33 @@ export function VisitScreen({
     }
   }
 
+  async function runLabor(action: LaborAction): Promise<boolean> {
+    const owner = services.current;
+    if (!visit || !owner || saving.current) return false;
+    saving.current = true;
+    setBusy(true);
+    try {
+      const next = await owner.labor(visit, action);
+      if (services.current !== owner) return false;
+      setVisit(next);
+      setPartogramDirty(false);
+      setReviewScreen(null);
+      if (visit.screen !== next.screen) scroll.current?.scrollTo({ y: 0, animated: true });
+      setMessage('Guardado en este dispositivo. Pendiente de sincronizar.');
+      return true;
+    } catch (error) {
+      setMessage(
+        error instanceof Error && error.message === 'INVALID_TAKE_TIME'
+          ? 'Registre una fecha y hora válida, no futura, para la toma.'
+          : 'No se pudo guardar el cambio. Conserva los datos y reintenta.',
+      );
+      return false;
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
   async function prepareTransfer() {
     if (!visit || busy || reviewScreen) return;
     if (visit.completed || (await saveStep(initialFor('P-09'), 'P-09')))
@@ -199,6 +231,7 @@ export function VisitScreen({
     visit?.screen === 'P-06' &&
     visit.fields.sangrado_tamizaje === true &&
     visit.fields.prolapso_tamizaje === true;
+  const extendedLabor = visit && ['P-14', 'P-15', 'P-16', 'P-17', 'P-18'].includes(visit.screen);
   const emergencyScreen = visit?.screen === 'P-09' || visit?.screen === 'P-22';
   const noEligible =
     visit?.eligible === false &&
@@ -255,6 +288,7 @@ export function VisitScreen({
       router.replace('/dashboard');
     };
     const hasDraft =
+      partogramDirty ||
       Object.keys(drafts).length > 0 ||
       Boolean(closureAt && closureAt !== visit?.fields.hora_salida_traslado && !visit?.closed);
     if (hasDraft) {
@@ -380,24 +414,28 @@ export function VisitScreen({
           ))}
         </View>
       ) : null}
-      {visit && !transferPreparation && !visit.completed && !bothEmergenciesPositive && (
-        <View
-          style={reviewing ? styles.hidden : undefined}
-          accessibilityElementsHidden={reviewing}
-          importantForAccessibility={reviewing ? 'no-hide-descendants' : 'auto'}
-        >
-          <VisitStepForm
-            key={`${visit.id}-${visit.revision}`}
-            screen={visit.screen}
-            initial={initialFor(visit.screen)}
-            busy={busy}
-            onDraftChange={(fields) => keepDraft(visit.screen, fields)}
-            onSave={async (fields) => {
-              await saveStep(fields);
-            }}
-          />
-        </View>
-      )}
+      {visit &&
+        !extendedLabor &&
+        !transferPreparation &&
+        !visit.completed &&
+        !bothEmergenciesPositive && (
+          <View
+            style={reviewing ? styles.hidden : undefined}
+            accessibilityElementsHidden={reviewing}
+            importantForAccessibility={reviewing ? 'no-hide-descendants' : 'auto'}
+          >
+            <VisitStepForm
+              key={`${visit.id}-${visit.revision}`}
+              screen={visit.screen}
+              initial={initialFor(visit.screen)}
+              busy={busy}
+              onDraftChange={(fields) => keepDraft(visit.screen, fields)}
+              onSave={async (fields) => {
+                await saveStep(fields);
+              }}
+            />
+          </View>
+        )}
       {visit &&
       displayedScreen &&
       !transferPreparation &&
@@ -510,6 +548,35 @@ export function VisitScreen({
           </Button>
         </View>
       ) : null}
+      {visit?.screen === 'P-07' &&
+        visit.completed &&
+        !reviewing &&
+        !visit.closed &&
+        laborDestination(visit) !== 'blocked' && (
+          <Button
+            testID="ap-continue-labor"
+            mode="contained"
+            disabled={busy}
+            onPress={() => void runLabor({ kind: 'review' })}
+          >
+            Continuar
+          </Button>
+        )}
+      {visit &&
+        extendedLabor &&
+        !visit.closed &&
+        (visit.screen === 'P-18' ? (
+          <PartogramScreen visit={visit} busy={busy} run={runLabor} onDirty={setPartogramDirty} />
+        ) : (
+          <LaborReview
+            key={visit.screen}
+            visit={visit}
+            busy={busy}
+            run={runLabor}
+            onDirty={setPartogramDirty}
+            closeObservation={() => void closeCurrent({ kind: 'observation' })}
+          />
+        ))}
       {visit?.completed && noEligible && !reviewing ? (
         <View style={styles.resultCard}>
           <Text style={styles.resultText}>

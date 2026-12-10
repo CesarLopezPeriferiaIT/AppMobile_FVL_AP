@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Button, Checkbox, Text, TextInput } from 'react-native-paper';
+import { Button, Text, TextInput } from 'react-native-paper';
 import { colors, designTokens } from '../../../core/theme';
 import { getAuthServices } from '../../authentication/infrastructure/auth-services';
 import { SelectField } from '../../authentication/presentation/components/select-field';
@@ -8,6 +8,7 @@ import type { SelectOption } from '../../authentication/presentation/components/
 import type { Capture, ScreenId } from '../domain/visit';
 import { formDefinitions, isFieldRequired, isFieldVisible } from '../infrastructure/rules-adapter';
 import { DateOnlyField } from './date-only-field';
+import { ClinicalCheckbox, ClinicalCheckboxGroup } from './clinical-checkbox';
 import { clinicalNumberHint, parseClinicalNumber } from './clinical-number';
 import { formatDateTimeForStorage } from './date-only';
 import { municipalityOptionsFor } from './municipality-options';
@@ -247,31 +248,18 @@ export function VisitStepForm({
                 ) : null}
               </>
             ) : options ? (
-              <>
-                <Text style={styles.label}>{displayLabel}</Text>
-                <View style={styles.choices}>
-                  {options.map((option) => {
-                    const selected = values[name] === option;
-                    const optionLabel =
-                      typeof option === 'boolean' ? (option ? 'Sí' : 'No') : option;
-                    return (
-                      <Checkbox.Item
-                        key={String(option)}
-                        label={optionLabel}
-                        status={selected ? 'checked' : 'unchecked'}
-                        disabled={controlsDisabled}
-                        testID={`ap-${name}-${String(option)}`}
-                        position="leading"
-                        color={colors.primary}
-                        uncheckedColor={colors.muted}
-                        labelStyle={styles.choiceLabel}
-                        style={[styles.choice, selected && styles.choiceSelected]}
-                        onPress={() => setField(name, option as Capture[string])}
-                      />
-                    );
-                  })}
-                </View>
-              </>
+              <ClinicalCheckboxGroup label={displayLabel}>
+                {options.map((option) => (
+                  <ClinicalCheckbox
+                    key={String(option)}
+                    label={typeof option === 'boolean' ? (option ? 'Sí' : 'No') : option}
+                    checked={values[name] === option}
+                    disabled={controlsDisabled}
+                    testID={`ap-${name}-${String(option)}`}
+                    onPress={() => setField(name, option)}
+                  />
+                ))}
+              </ClinicalCheckboxGroup>
             ) : (
               <>
                 <TextInput
@@ -372,26 +360,6 @@ const styles = StyleSheet.create({
   field: { gap: designTokens.space.xs },
   help: { color: colors.muted, fontSize: designTokens.typography.secondarySize, lineHeight: 18 },
   fieldError: { color: colors.critical },
-  label: {
-    color: colors.text,
-    fontSize: designTokens.typography.labelSize,
-    fontWeight: '700',
-  },
-  choices: { gap: designTokens.space.xs, flexDirection: 'row', flexWrap: 'wrap' },
-  choice: {
-    minHeight: designTokens.control.minHeight,
-    minWidth: 100,
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: designTokens.radius.input,
-  },
-  choiceSelected: { backgroundColor: colors.accent, borderColor: colors.primary },
-  choiceLabel: {
-    color: colors.text,
-    fontSize: designTokens.typography.bodySize,
-    textAlign: 'left',
-  },
   optionButton: {
     borderRadius: designTokens.radius.button,
     borderColor: colors.border,

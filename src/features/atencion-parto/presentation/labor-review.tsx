@@ -1,0 +1,234 @@
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Button, Text, TextInput } from 'react-native-paper';
+import { colors, designTokens } from '../../../core/theme';
+import type { LaborAction } from '../application/partogram';
+import { laborDestination } from '../domain/partogram';
+import type { Visit } from '../domain/visit';
+import { ClinicalCheckbox, ClinicalCheckboxGroup } from './clinical-checkbox';
+
+type Props = {
+  visit: Visit;
+  busy: boolean;
+  run: (action: LaborAction) => Promise<boolean>;
+  closeObservation: () => void;
+  onDirty: (dirty: boolean) => void;
+};
+export function LaborReview({ visit, busy, run, closeObservation, onDirty }: Props) {
+  const [closing, setClosing] = useState(false);
+  const [bishop, setBishop] = useState(String(visit.fields.bishop ?? ''));
+  const [conditions, setConditions] = useState<boolean | null>(
+    typeof visit.fields.condiciones_induccion === 'boolean'
+      ? visit.fields.condiciones_induccion
+      : null,
+  );
+  const [available, setAvailable] = useState<boolean | null>(
+    typeof visit.fields.oxitocina_disponible === 'boolean'
+      ? visit.fields.oxitocina_disponible
+      : null,
+  );
+  const [rate, setRate] = useState(String(visit.fields.velocidad_oxitocina_registrada ?? ''));
+  const f = visit.fields;
+  const destination = laborDestination(visit);
+  const score = bishop === '' ? null : Number(bishop);
+  const validScore = score !== null && Number.isInteger(score) && score >= 0 && score <= 13;
+  const choose = (label: string, value: boolean | null, onChange: (value: boolean) => void) => (
+    <ClinicalCheckboxGroup label={label}>
+      {[true, false].map((option) => (
+        <ClinicalCheckbox
+          key={String(option)}
+          label={option ? 'Sí' : 'No'}
+          disabled={busy}
+          checked={value === option}
+          onPress={() => {
+            onChange(option);
+            onDirty(true);
+          }}
+        />
+      ))}
+    </ClinicalCheckboxGroup>
+  );
+  const action = (label: string, value: LaborAction) => (
+    <Button mode="contained" disabled={busy} onPress={() => void run(value)}>
+      {label}
+    </Button>
+  );
+
+  if (visit.screen === 'P-16')
+    return (
+      <View style={styles.card}>
+        <Text variant="titleMedium">Bishop e inducción</Text>
+        <TextInput
+          label="Puntaje de Bishop"
+          value={bishop}
+          onChangeText={(value) => {
+            setBishop(value);
+            onDirty(true);
+          }}
+          keyboardType="number-pad"
+          disabled={busy}
+        />
+        {validScore &&
+          score < 6 &&
+          choose('¿Hay condiciones para inducir y atender el parto?', conditions, setConditions)}
+        {validScore && score === 6 && <Text>Puntaje 6. Pendiente de validación.</Text>}
+        {validScore && score > 6 && <Text>Favorable</Text>}
+        {validScore && score < 6 && conditions === false && (
+          <Text>No hay condiciones para inducir: remita.</Text>
+        )}
+        {validScore && score < 6 && conditions === true && (
+          <Text>
+            Inducción con misoprostol. El registro de administración y sus avisos quedan pendientes
+            de validación.
+          </Text>
+        )}
+        {validScore && (
+          <Button
+            mode="contained"
+            disabled={busy || (score < 6 && conditions === null)}
+            onPress={() =>
+              void run({ kind: 'bishop-record', score, conditions: score < 6 ? conditions : null })
+            }
+          >
+            Guardar valoración
+          </Button>
+        )}
+        {validScore &&
+          score > 6 &&
+          f.bishop === score &&
+          action('Ir a conducción', { kind: 'conduction' })}
+        <Button disabled={busy} onPress={() => void run({ kind: 'latent' })}>
+          Volver a fase latente
+        </Button>
+      </View>
+    );
+  if (visit.screen === 'P-17') {
+    const eligible = typeof f.contracciones_10 === 'number' && f.contracciones_10 <= 2;
+    return (
+      <View style={styles.card}>
+        <Text variant="titleMedium">Conducción del trabajo de parto</Text>
+        <Text>Contracciones en 10 minutos: {f.contracciones_10 ?? 'Sin dato'}</Text>
+        {eligible ? (
+          choose('¿Hay oxitocina para conducción?', available, setAvailable)
+        ) : (
+          <Text>Conducta pendiente de validación para este resultado.</Text>
+        )}
+        {eligible && available === false && <Text>Sin oxitocina para la conducción: remita.</Text>}
+        {eligible && available === true && (
+          <>
+            <TextInput
+              label="Velocidad ya registrada por el profesional (cc/h)"
+              value={rate}
+              onChangeText={(value) => {
+                setRate(value);
+                onDirty(true);
+              }}
+              keyboardType="number-pad"
+              disabled={busy}
+            />
+            {[12, 24, 36, 48, 60].includes(Number(rate)) && (
+              <Text>Dosis equivalente: {Number(rate) / 6} mUI/min</Text>
+            )}
+          </>
+        )}
+        {eligible && available !== null && (
+          <Button
+            mode="contained"
+            disabled={
+              busy || (available && rate !== '' && ![12, 24, 36, 48, 60].includes(Number(rate)))
+            }
+            onPress={() =>
+              void run({
+                kind: 'conduction-record',
+                available,
+                rate: available && rate ? Number(rate) : null,
+              })
+            }
+          >
+            Guardar registro
+          </Button>
+        )}
+        <Button disabled={busy} onPress={() => void run({ kind: 'latent' })}>
+          Volver a fase latente
+        </Button>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.card}>
+      <Text variant="titleMedium">
+        {visit.screen === 'P-15' ? 'Fase latente' : 'Revisar trabajo de parto'}
+      </Text>
+      <Text>
+        Trabajo de parto confirmado:{' '}
+        {f.trabajo_parto_confirmado === true
+          ? 'Sí'
+          : f.trabajo_parto_confirmado === false
+            ? 'No'
+            : 'Sin dato'}
+      </Text>
+      <Text>Dilatación: {f.dilatacion ?? 'Sin dato'} cm</Text>
+      <Text>Clasificación: {f.clasificacion ?? 'Sin dato'}</Text>
+      {destination === 'observation' && (
+        <>
+          <Text>Observación o alta con signos de alarma</Text>
+          {closing ? (
+            <View style={styles.card}>
+              <Button mode="contained" disabled={busy} onPress={closeObservation}>
+                Confirmar cierre
+              </Button>
+              <Button disabled={busy} onPress={() => setClosing(false)}>
+                Cancelar
+              </Button>
+            </View>
+          ) : (
+            <Button disabled={busy} onPress={() => setClosing(true)}>
+              Preparar desenlace
+            </Button>
+          )}
+        </>
+      )}
+      {destination === 'ineligible' && (
+        <Text>
+          No se abre el partograma antes de 37+0. Podálica o transversa: no se abre; recomiende
+          remisión y ofrezca llamar a Hospital Padrino.
+        </Text>
+      )}
+      {destination === 'expulsive' && (
+        <Text>Expulsivo. Continúa en la historia correspondiente.</Text>
+      )}
+      {destination === 'blocked' && (
+        <Text>Continúe según la conducta registrada en la clasificación.</Text>
+      )}
+      {visit.screen === 'P-15' ? (
+        <>
+          <Text>
+            Fase latente: monitoreo clínico, hidratación oral y apoyo emocional. No inicie el
+            partograma aún.
+          </Text>
+          {action('Nueva evaluación', { kind: 'assess' })}
+          {action('Evaluar Bishop', { kind: 'bishop' })}
+        </>
+      ) : (
+        <>
+          {destination === 'latent' && action('Ir a fase latente', { kind: 'continue' })}
+          {destination === 'partogram' && action('Iniciar partograma', { kind: 'continue' })}
+          {destination !== 'blocked' &&
+            action(destination === 'assessment' ? 'Completar evaluación' : 'Corregir evaluación', {
+              kind: 'assess',
+            })}
+        </>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    gap: designTokens.space.sm,
+    padding: designTokens.space.md,
+    backgroundColor: colors.surface,
+    borderRadius: designTokens.radius.card,
+  },
+});

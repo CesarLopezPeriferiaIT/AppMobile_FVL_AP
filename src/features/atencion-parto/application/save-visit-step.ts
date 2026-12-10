@@ -22,12 +22,19 @@ export async function saveVisitStep(
   const capturedFields = { ...visit.fields, ...input };
   const evaluation = resources.evaluate(screen, capturedFields);
   if (evaluation.errors.length) return { kind: 'invalid' as const, evaluation };
-  const fields = { ...capturedFields, ...evaluation.derivedFields };
+  const capturedAt = now();
+  const fields = {
+    ...capturedFields,
+    ...evaluation.derivedFields,
+    ...(screen === 'P-04' && typeof capturedFields.trabajo_parto_confirmado === 'boolean'
+      ? { fecha_valoracion_parto: capturedAt }
+      : {}),
+  };
   const updated: Visit = {
     ...visit,
     fields,
     revision: visit.revision + 1,
-    updatedAt: now(),
+    updatedAt: capturedAt,
     screen: evaluation.nextScreen,
     completed: evaluation.complete,
     eligible: evaluation.eligible ?? visit.eligible,
@@ -42,11 +49,18 @@ export async function saveVisitStep(
       visitId: visit.id,
       type: visit.revision === 0 ? 'CREATE_VISIT' : 'RECORD_EVENTS',
       baseVersion: null,
+      ...(updated.partogram ? { snapshot: updated } : {}),
       payload: {
         episodeId: visit.episodeId,
         openedAt: visit.openedAt,
         screenId: screen,
-        fields: { ...input, ...evaluation.derivedFields },
+        fields: {
+          ...input,
+          ...evaluation.derivedFields,
+          ...(screen === 'P-04' && fields.fecha_valoracion_parto
+            ? { fecha_valoracion_parto: fields.fecha_valoracion_parto }
+            : {}),
+        },
         ruleSetId: visit.ruleSetId,
         eventType: 'AP_STEP_SAVED',
         provenance: evaluation.provenance,

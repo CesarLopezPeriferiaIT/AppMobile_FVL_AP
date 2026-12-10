@@ -1,3 +1,4 @@
+import { advanceLabor, type LaborAction } from '../application/partogram';
 import { digestStringAsync, CryptoDigestAlgorithm, randomUUID } from 'expo-crypto';
 import Constants from 'expo-constants';
 
@@ -170,6 +171,10 @@ export async function openVisitServices(
         () => new Date().toISOString(),
         screen,
       );
+    },
+    labor: (visit: Visit, action: LaborAction) => {
+      requireOwnedVisit(visit);
+      return advanceLabor(repository, visit, action, randomUUID, () => new Date().toISOString());
     },
     confirmContinues: (visit: Visit) => {
       requireOwnedVisit(visit);

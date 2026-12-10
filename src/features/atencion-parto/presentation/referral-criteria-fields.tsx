@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Checkbox, Icon, Text } from 'react-native-paper';
+import { Icon, Text } from 'react-native-paper';
 import { colors, designTokens } from '../../../core/theme';
+import { ClinicalCheckbox } from './clinical-checkbox';
 import type { Capture } from '../domain/visit';
 import { REFERRAL_GROUPS, referralValue } from '../domain/referral-criteria';
 
@@ -58,15 +59,12 @@ export function ReferralCriteriaFields({
             {expanded[group.id] ? (
               <>
                 {group.items.map((item) => (
-                  <View key={item.key}>
-                    <Checkbox.Item
+                  <View key={item.key} style={styles.item}>
+                    <ClinicalCheckbox
                       label={item.auto ? `${item.label} · Calculado` : item.label}
-                      status={referralValue(item, values) === true ? 'checked' : 'unchecked'}
+                      checked={referralValue(item, values) === true}
                       testID={`ap-${item.key}`}
                       disabled={disabled || Boolean(item.auto)}
-                      color={colors.primary}
-                      labelStyle={styles.label}
-                      position="leading"
                       onPress={() =>
                         onChange({ [item.key]: values[item.key] !== true, [group.noneKey]: false })
                       }
@@ -74,14 +72,11 @@ export function ReferralCriteriaFields({
                     {item.detail ? <Text style={styles.help}>{item.detail}</Text> : null}
                   </View>
                 ))}
-                <Checkbox.Item
+                <ClinicalCheckbox
                   label="Ninguno"
-                  status={none ? 'checked' : 'unchecked'}
+                  checked={none}
                   testID={`ap-${group.noneKey}`}
                   disabled={disabled || automatic}
-                  color={colors.primary}
-                  position="leading"
-                  labelStyle={styles.label}
                   onPress={() =>
                     onChange(
                       Object.fromEntries([
@@ -117,9 +112,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: designTokens.space.xs,
   },
+  item: { marginBottom: designTokens.space.xs, gap: designTokens.space.xs },
   headerText: { flex: 1 },
   groupTitle: { color: colors.primary, fontSize: designTokens.typography.labelSize },
-  label: { color: colors.text, fontSize: designTokens.typography.bodySize, textAlign: 'left' },
   help: {
     color: colors.muted,
     fontSize: designTokens.typography.secondarySize,

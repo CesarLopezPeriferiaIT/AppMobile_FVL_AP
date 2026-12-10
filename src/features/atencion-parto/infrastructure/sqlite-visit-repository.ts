@@ -1,3 +1,4 @@
+import type { PartogramEntry } from '../domain/partogram';
 import type { SqlDatabase } from '../../offline/infrastructure/sql-database';
 import type { VisitRepository } from '../application/ports';
 import type { Visit } from '../domain/visit';
@@ -21,11 +22,19 @@ export async function importLegacyVisitPartition(
   if (existing) return;
 
   const visits = await source.all<{
-    id: string; revision: number; updated_at: string; closed: number; body: string;
+    id: string;
+    revision: number;
+    updated_at: string;
+    closed: number;
+    body: string;
   }>('SELECT id, revision, updated_at, closed, body FROM ap_visit ORDER BY updated_at, id');
   const operations = await source.all<{
-    op_id: string; visit_id: string; body: string; sent: number;
-    receipt: string | null; protected_request: string | null;
+    op_id: string;
+    visit_id: string;
+    body: string;
+    sent: number;
+    receipt: string | null;
+    protected_request: string | null;
   }>(
     'SELECT op_id, visit_id, body, sent, receipt, protected_request FROM ap_operation ORDER BY sequence',
   );
@@ -39,7 +48,14 @@ export async function importLegacyVisitPartition(
     for (const operation of operations) {
       await destination.run(
         'INSERT OR IGNORE INTO ap_operation(op_id, visit_id, body, sent, receipt, protected_request) VALUES(?, ?, ?, ?, ?, ?)',
-        [operation.op_id, operation.visit_id, operation.body, operation.sent, operation.receipt, operation.protected_request],
+        [
+          operation.op_id,
+          operation.visit_id,
+          operation.body,
+          operation.sent,
+          operation.receipt,
+          operation.protected_request,
+        ],
       );
     }
     await destination.run(
@@ -65,6 +81,20 @@ export function createVisitRepository(database: SqlDatabase): VisitRepository & 
     ]);
     return row ? (JSON.parse(row.body) as Visit) : null;
   };
+  const loadPartogram = async (visit: Visit | null): Promise<Visit | null> => {
+    if (!visit || !visit.partogram?.id) return visit;
+    const rows = await database.all<{ body: string }>(
+      'SELECT body FROM ap_partogram_entry WHERE visit_id = ? ORDER BY captured_at_ms, id, revision',
+      [visit.id],
+    );
+    return {
+      ...visit,
+      partogram: {
+        id: visit.partogram.id,
+        entries: rows.map((row) => JSON.parse(row.body) as PartogramEntry),
+      },
+    };
+  };
   return {
     list: () =>
       serial(async () =>
@@ -74,7 +104,7 @@ export function createVisitRepository(database: SqlDatabase): VisitRepository & 
           )
         ).map((row) => JSON.parse(row.body) as Visit),
       ),
-    get: (id) => serial(() => read(id)),
+    get: (id) => serial(async () => loadPartogram(await read(id))),
     save: (visit, operation, expectedRevision) =>
       serial(() =>
         database.transaction(async () => {
@@ -83,6 +113,7 @@ export function createVisitRepository(database: SqlDatabase): VisitRepository & 
           const stored = {
             ...visit,
             serverVersion: previous?.serverVersion ?? visit.serverVersion,
+            ...(visit.partogram ? { partogram: { id: visit.partogram.id, entries: [] } } : {}),
           };
           await database.run(
             'INSERT INTO ap_visit(id, revision, updated_at, closed, body) VALUES(?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, updated_at=excluded.updated_at, closed=excluded.closed, body=excluded.body',
@@ -94,6 +125,35 @@ export function createVisitRepository(database: SqlDatabase): VisitRepository & 
               JSON.stringify(stored),
             ],
           );
+          if (visit.partogram) {
+            if (previous?.partogram && previous.partogram.id !== visit.partogram.id)
+              throw new Error('PARTOGRAM_CHANGED');
+            if (!previous?.partogram) {
+              await database.run('INSERT INTO ap_partogram(visit_id, id) VALUES(?, ?)', [
+                visit.id,
+                visit.partogram.id,
+              ]);
+            }
+            // Each command adds at most one revision; existing rows remain immutable.
+            if (
+              ['AP_PARTOGRAM_OPENED', 'AP_TAKE_RECORDED', 'AP_TAKE_RECTIFIED'].includes(
+                operation.payload.eventType ?? '',
+              )
+            ) {
+              const entry = visit.partogram.entries.at(-1);
+              if (!entry) throw new Error('PARTOGRAM_ENTRY_MISSING');
+              await database.run(
+                'INSERT INTO ap_partogram_entry(visit_id, id, revision, captured_at_ms, body) VALUES(?, ?, ?, ?, ?)',
+                [
+                  visit.id,
+                  entry.id,
+                  entry.revision,
+                  Date.parse(entry.capturedAt),
+                  JSON.stringify(entry),
+                ],
+              );
+            }
+          }
           await database.run('INSERT INTO ap_operation(op_id, visit_id, body) VALUES(?, ?, ?)', [
             operation.opId,
             visit.id,

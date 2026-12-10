@@ -1,3 +1,4 @@
+import { advanceLabor } from '../../../../src/features/atencion-parto/application/partogram';
 import { act, fireEvent, render, screen, cleanup } from '@testing-library/react-native';
 import { Alert, Platform } from 'react-native';
 import { router } from 'expo-router';
@@ -303,4 +304,46 @@ it('asks before discarding unsaved fields when returning home', async () => {
     buttons?.[1]?.onPress?.();
   });
   expect(router.replace).toHaveBeenCalledWith('/dashboard');
+});
+
+it('opens the partogram from ordinary classification with the saved professional assessment', async () => {
+  let visit: Visit = {
+    id: 'labor-ui',
+    episodeId: 'episode',
+    subject: 'test',
+    siteId: 'context',
+    ruleSetId: 'AP-base-1.3.0',
+    openedAt: now(),
+    updatedAt: now(),
+    screen: 'P-07',
+    revision: 8,
+    eligible: true,
+    completed: true,
+    closed: false,
+    serverVersion: null,
+    fields: { ...base, trabajo_parto_confirmado: true, dilatacion: 5, clasificacion: 'Verde' },
+  };
+  const repository = {
+    save: jest.fn(async (updated: Visit) => {
+      visit = updated;
+    }),
+  } as unknown as VisitRepository;
+  let sequence = 0;
+  const open = async () =>
+    ({
+      get: async () => visit,
+      close: async () => undefined,
+      labor: (current: Visit, action: Parameters<typeof advanceLabor>[2]) =>
+        advanceLabor(repository, current, action, () => String(++sequence), now),
+    }) as unknown as VisitServices;
+  await render(<VisitScreen open={open} />);
+  await fireEvent.press(await screen.findByTestId('ap-continue-labor'));
+  await screen.findByText('Trabajo de parto confirmado: Sí');
+  await fireEvent.press(screen.getByRole('button', { name: 'Iniciar partograma' }));
+  await screen.findByText('Tomas registradas: 1');
+  expect(visit).toMatchObject({
+    screen: 'P-18',
+    closed: false,
+    partogram: { entries: [{ fields: { dilatacion: 5 } }] },
+  });
 });

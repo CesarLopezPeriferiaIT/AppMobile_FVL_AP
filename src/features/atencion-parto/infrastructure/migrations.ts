@@ -19,6 +19,17 @@ export const visitMigrations: readonly Migration[] = [
   {
     version: 3,
     name: 'ap-account-owned-partition-imports',
-    statements: ['CREATE TABLE ap_scope_import (source_database TEXT PRIMARY KEY, imported_at TEXT NOT NULL)'],
+    statements: [
+      'CREATE TABLE ap_scope_import (source_database TEXT PRIMARY KEY, imported_at TEXT NOT NULL)',
+    ],
+  },
+  {
+    version: 4,
+    name: 'ap-partogram-and-entry-revisions',
+    statements: [
+      'CREATE TABLE ap_partogram (visit_id TEXT PRIMARY KEY REFERENCES ap_visit(id), id TEXT UNIQUE NOT NULL)',
+      'CREATE TABLE ap_partogram_entry (visit_id TEXT NOT NULL REFERENCES ap_partogram(visit_id), id TEXT NOT NULL, revision INTEGER NOT NULL, captured_at_ms INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (visit_id, id, revision))',
+      'CREATE INDEX ap_partogram_entry_order ON ap_partogram_entry(visit_id, captured_at_ms, id, revision)',
+    ],
   },
 ];

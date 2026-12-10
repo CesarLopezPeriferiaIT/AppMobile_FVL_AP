@@ -1,3 +1,9 @@
+import { advanceLabor } from '../../../../src/features/atencion-parto/application/partogram';
+import {
+  currentEntries,
+  laborDestination,
+} from '../../../../src/features/atencion-parto/domain/partogram';
+import type { VisitOperation } from '../../../../src/features/atencion-parto/domain/sync-contract';
 import { REFERRAL_GROUPS } from '../../../../src/features/atencion-parto/domain/referral-criteria';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -66,7 +72,12 @@ const fetal = {
   categoria_fetal: 'I',
 };
 const triage = { sangrado_tamizaje: false, prolapso_tamizaje: false };
-const gyn = { contracciones_10: 3, duracion_contracciones: 40, dilatacion: 4 };
+const gyn = {
+  trabajo_parto_confirmado: true,
+  contracciones_10: 3,
+  duracion_contracciones: 40,
+  dilatacion: 4,
+};
 const selectionFields = new Set([
   'presentacion',
   'categoria_fetal',
@@ -521,5 +532,122 @@ it('edits a previous intake stage with real rules and SQLite, recalculates age a
   } finally {
     await connection.repository.close();
     rmSync(dir, { recursive: true });
+  }
+});
+
+it('atomically opens the partogram once and recovers ordered and rectified takes and immutable queued snapshots', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fvl-partogram-'));
+  const path = join(dir, 'visits.sqlite');
+  let connection = open(path);
+  let seq = 0;
+  const id = () => `labor-${++seq}`;
+  let visit: Visit = {
+    id: 'labor-visit',
+    episodeId: 'labor-episode',
+    subject: 'fixture',
+    siteId: 'test',
+    ruleSetId: rules.ruleSetId,
+    openedAt: now(),
+    updatedAt: now(),
+    screen: 'P-07',
+    revision: 1,
+    eligible: true,
+    completed: true,
+    closed: false,
+    serverVersion: null,
+    fields: {
+      ...eligible,
+      ...triage,
+      categoria_fetal: 'I',
+      clasificacion: 'Verde',
+      trabajo_parto_confirmado: true,
+      dilatacion: 5,
+      fecha_valoracion_parto: '2026-12-03T08:00:00Z',
+    },
+  };
+  try {
+    for (const migration of visitMigrations) {
+      for (const sql of migration.statements) connection.sqlite.exec(sql);
+    }
+    await connection.repository.save(
+      visit,
+      {
+        schemaVersion: 1,
+        opId: id(),
+        visitId: visit.id,
+        type: 'CREATE_VISIT',
+        baseVersion: null,
+        payload: {
+          episodeId: visit.episodeId,
+          openedAt: now(),
+          screenId: 'P-07',
+          fields: visit.fields,
+          ruleSetId: visit.ruleSetId,
+        },
+      },
+      0,
+    );
+    expect(laborDestination({ ...visit, fields: { ...visit.fields, clasificacion: 'Rojo' } })).toBe(
+      'blocked',
+    );
+    visit = await advanceLabor(connection.repository, visit, { kind: 'review' }, id, now);
+    const review = visit;
+    visit = await advanceLabor(connection.repository, visit, { kind: 'continue' }, id, now);
+    expect(visit.partogram?.entries[0]).toMatchObject({
+      capturedAt: '2026-12-03T08:00:00Z',
+      fields: { dilatacion: 5 },
+    });
+    await expect(
+      advanceLabor(connection.repository, review, { kind: 'continue' }, id, now),
+    ).rejects.toThrow('VISIT_CHANGED');
+    await expect(
+      advanceLabor(
+        connection.repository,
+        visit,
+        { kind: 'take', at: '2026-12-03T09:00:00Z', fields: { borramiento: 120 } },
+        id,
+        now,
+      ),
+    ).rejects.toThrow('INVALID_EFFACEMENT');
+    for (const at of ['2026-12-03T10:30:00Z', '2026-12-03T10:00:00Z']) {
+      visit = await advanceLabor(
+        connection.repository,
+        visit,
+        { kind: 'take', at, fields: { tacto: false, periodo: 'Expulsivo' } },
+        id,
+        now,
+      );
+    }
+    const newest = visit.partogram!.entries.at(-1)!;
+    visit = await advanceLabor(
+      connection.repository,
+      visit,
+      { kind: 'take', entryId: newest.id, at: newest.capturedAt, fields: { borramiento: 80 } },
+      id,
+      now,
+    );
+    await connection.repository.close();
+    connection = open(path);
+    const restored = await resumeVisit(connection.repository, visit.id);
+    expect(restored.partogram?.entries).toHaveLength(4);
+    expect(currentEntries(restored.partogram!).map((take) => take.capturedAt)).toEqual([
+      '2026-12-03T08:00:00Z',
+      '2026-12-03T10:00:00Z',
+      '2026-12-03T10:30:00Z',
+    ]);
+    expect(
+      restored.partogram?.entries.find((take) => take.id === newest.id && take.revision === 1)
+        ?.fields.periodo,
+    ).toBeNull();
+    const body = connection.sqlite
+      .prepare('SELECT body FROM ap_operation ORDER BY sequence')
+      .all() as { body: string }[];
+    const operations = body.map((row) => JSON.parse(row.body) as VisitOperation);
+    expect(operations.slice(2).map((op) => op.snapshot?.partogram?.entries.length)).toEqual([
+      1, 2, 3, 4,
+    ]);
+  } finally {
+    await connection.repository.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

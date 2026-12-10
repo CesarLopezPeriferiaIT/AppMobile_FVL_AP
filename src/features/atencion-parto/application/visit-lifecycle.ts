@@ -1,14 +1,16 @@
 import type { VisitRepository } from './ports';
 import type { Visit } from '../domain/visit';
+import { laborDestination } from '../domain/partogram';
 
 export type VisitClosure =
   | { readonly kind: 'not-eligible' }
   | { readonly kind: 'unknown' }
+  | { readonly kind: 'observation' }
   | { readonly kind: 'vaginal-birth'; readonly at: string }
   | { readonly kind: 'cesarean'; readonly at: string }
   | { readonly kind: 'referral'; readonly at: string };
 
-function validPastDateTime(value: string, now: string): boolean {
+export function validPastDateTime(value: string, now: string): boolean {
   const match =
     /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(
       value,
@@ -59,6 +61,7 @@ async function persistLifecycleEvent(
       visitId: visit.id,
       type: 'RECORD_EVENTS',
       baseVersion: null,
+      ...(updated.partogram ? { snapshot: updated } : {}),
       payload: {
         episodeId: visit.episodeId,
         openedAt: visit.openedAt,
@@ -138,6 +141,11 @@ export async function closeVisitLocally(
   switch (closure.kind) {
     case 'not-eligible':
       fields.desenlace = 'No elegible';
+      break;
+    case 'observation':
+      if (visit.screen !== 'P-14' || laborDestination(visit) !== 'observation')
+        throw new Error('INVALID_OBSERVATION_CLOSURE');
+      fields.desenlace = 'Observación o alta con signos de alarma';
       break;
     case 'unknown':
       fields.desenlace = 'Se desconoce';

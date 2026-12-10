@@ -43,7 +43,17 @@ interface Engine {
 // Metro watches only this existing motor directory outside the mobile project.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const engine = require('../../../../../motor_reglas_ap/src/motor.js') as Engine;
-export const formDefinitions = engine.configuracion;
+const configuration = engine.configuracion;
+export const formDefinitions = {
+  ...configuration,
+  pantallas: {
+    ...configuration.pantallas,
+    'P-04': {
+      ...configuration.pantallas['P-04'],
+      campos: [...new Set([...configuration.pantallas['P-04'].campos, 'trabajo_parto_confirmado'])],
+    },
+  },
+};
 const allowedVisitScreens: readonly ScreenId[] = [
   'P-01',
   'P-02',
@@ -78,6 +88,7 @@ export function isFieldVisible(name: string, fields: Capture): boolean {
 }
 
 export function isFieldRequired(name: string, screen: ScreenId, fields: Capture): boolean {
+  if (screen === 'P-04' && name === 'trabajo_parto_confirmado') return true;
   const field = formDefinitions.campos[name];
   const singlePositiveTamizaje =
     screen === 'P-06' &&
@@ -124,7 +135,7 @@ export function createRulesAdapter(
           };
         fields = referral.fields;
       }
-      const names = formDefinitions.pantallas[screen].campos;
+      const names = configuration.pantallas[screen].campos;
       const input = Object.fromEntries(
         Object.entries(fields).filter(([key]) => names.includes(key)),
       );
@@ -155,7 +166,17 @@ export function createRulesAdapter(
         ahora: evaluatedAt,
         camposNoExigibles: fieldsNotRequired,
       });
-      const errors = decision.errores ?? [];
+      const errors = [...(decision.errores ?? [])];
+      if (
+        screen === 'P-04' &&
+        Object.hasOwn(fields, 'trabajo_parto_confirmado') &&
+        typeof fields.trabajo_parto_confirmado !== 'boolean'
+      ) {
+        errors.push({
+          campo: 'trabajo_parto_confirmado',
+          mensaje: 'Complete este campo para continuar.',
+        });
+      }
       const eligibility =
         decision.resultados.find((result) => result.campo === 'elegibilidad')?.valor ??
         fields.elegibilidad;
