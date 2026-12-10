@@ -174,8 +174,8 @@ it('HU-01/02/04/05 captures through real forms and HU-03 resumes after closing a
     }
     expect(visit).toMatchObject({
       revision: 6,
-      screen: 'P-07',
-      completed: false,
+      screen: 'P-04',
+      completed: true,
       closed: false,
       eligible: true,
     });

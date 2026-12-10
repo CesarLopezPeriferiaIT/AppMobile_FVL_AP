@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import {
+  Alert,
+  Keyboard,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import { Button, IconButton, Text, TextInput } from 'react-native-paper';
 import { useLocalSearchParams, usePreventRemove, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -191,6 +198,29 @@ export function VisitScreen({
     else if (router.canGoBack()) router.back();
     else router.replace('/atencion-parto');
   }
+  function goHome() {
+    if (busy || saving.current) return;
+    const leave = () => {
+      Keyboard.dismiss();
+      setAllowExit(true);
+      router.replace('/dashboard');
+    };
+    const hasDraft =
+      Object.keys(drafts).length > 0 ||
+      Boolean(closureAt && closureAt !== visit?.fields.hora_salida_traslado && !visit?.closed);
+    if (hasDraft) {
+      Alert.alert(
+        '¿Volver al inicio?',
+        'Los datos ya guardados se conservarán. Los cambios sin guardar de esta pantalla se perderán. Puedes cancelar y guardarlos antes de salir.',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Salir sin guardar cambios', onPress: leave },
+        ],
+      );
+      return;
+    }
+    leave();
+  }
   function reviewNext() {
     if (!visit || busy) return;
     const next =
@@ -227,6 +257,9 @@ export function VisitScreen({
           style={styles.backButton}
         />
         <Text style={styles.topBarTitle}>Atención al parto</Text>
+        <Button icon="home-outline" testID="ap-go-home" disabled={busy} onPress={goHome}>
+          Inicio
+        </Button>
       </View>
       {visit ? (
         <View style={styles.contextCard}>
@@ -423,6 +456,7 @@ const styles = StyleSheet.create({
     borderRadius: designTokens.radius.button,
   },
   topBarTitle: {
+    flex: 1,
     color: colors.primary,
     fontSize: designTokens.typography.labelSize,
     fontWeight: '700',

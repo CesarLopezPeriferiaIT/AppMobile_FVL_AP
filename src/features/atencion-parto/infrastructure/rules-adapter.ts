@@ -30,7 +30,8 @@ interface Engine {
     estado: string;
     reglasDisparadas: string[];
     errores?: { campo?: string; mensaje: string }[];
-    alertas: { mensaje: string }[];
+    alertas: { codigo?: string; mensaje: string }[];
+    conductas: { mensaje: string }[];
     resultados: { campo: string; valor: unknown }[];
     siguientePantalla: string | null;
     explicacion: { motivo: string };
@@ -52,6 +53,15 @@ const allowedVisitScreens: readonly ScreenId[] = [
   'P-09',
   'P-22',
 ];
+
+const fetalCategoryMessage =
+  'La categoría fetal se mostrará cuando exista una regla clínica aprobada que pueda calcularla.';
+const bleedingThresholdValidated = false;
+const messageText: Readonly<Record<string, string>> = {
+  'MSG-10': 'Posible prolapso de cordón: se abre el protocolo. Confirme por tacto vaginal.',
+  'MSG-11':
+    'No realice tacto vaginal ni espéculo antes de ubicar la placenta por ecografía abdominal. En abruptio, el equipo tratante puede considerar el tacto.',
+};
 
 export function isFieldVisible(name: string, fields: Capture): boolean {
   const hiddenWhen = formDefinitions.campos[name]?.ocultoSi;
@@ -107,6 +117,7 @@ export function createRulesAdapter(
         fields.sangrado_tamizaje === true &&
         !bleedingThresholdValidated &&
         fields.prolapso_tamizaje !== true;
+      const bleedingPositiveWithoutThreshold = bleedingGatePending;
       const prolapsePositiveWithoutBleeding =
         screen === 'P-06' && fields.prolapso_tamizaje === true && fields.sangrado_tamizaje !== true;
       const hasAnyPositive =
