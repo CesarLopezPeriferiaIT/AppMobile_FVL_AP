@@ -6,7 +6,6 @@ import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { ActiveVisitsScreen } from '../../../../src/features/atencion-parto/presentation/active-visits-screen';
-import { VisitScreen } from '../../../../src/features/atencion-parto/presentation/visit-screen';
 import { VisitStepForm } from '../../../../src/features/atencion-parto/presentation/visit-step-form';
 import type { Visit } from '../../../../src/features/atencion-parto/domain/visit';
 import type { VisitServices } from '../../../../src/features/atencion-parto/infrastructure/visit-services';

@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
-import { Button, IconButton, Text, TextInput } from 'react-native-paper';
+import {
+  Alert,
+  Keyboard,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
+import { Button, IconButton, Text } from 'react-native-paper';
 import { useLocalSearchParams, usePreventRemove, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, designTokens } from '../../../core/theme';
@@ -12,7 +19,20 @@ import { getVisitServices, type VisitServices } from '../infrastructure/visit-se
 import { formDefinitions } from '../infrastructure/rules-adapter';
 import { VisitStepForm } from './visit-step-form';
 import { visitAccessMessage } from './visit-access-message';
-import { formatDateTimeForDisplay } from './date-only';
+import { formatDateOnlyForDisplay, formatDateTimeForDisplay } from './date-only';
+import { DateOnlyField } from './date-only-field';
+
+function displayCapturedValue(name: string, value: Capture[string]): string {
+  if (value === null) return 'Sin dato';
+  if (typeof value === 'boolean') return value ? 'Sí' : 'No';
+  if (typeof value === 'string') {
+    if (formDefinitions.campos[name]?.tipo === 'fecha')
+      return formatDateOnlyForDisplay(value) ?? value;
+    if (formDefinitions.campos[name]?.tipo === 'fechaHora' || name.startsWith('fecha_'))
+      return formatDateTimeForDisplay(value) ?? value;
+  }
+  return typeof value === 'number' ? String(value).replace('.', ',') : String(value);
+}
 
 function visitHeading(visit: Visit): string {
   const age =
@@ -21,6 +41,26 @@ function visitHeading(visit: Visit): string {
       : 'Edad sin dato';
   return `${age} · EG ${String(visit.fields.eg_semanas ?? '—')}+${String(visit.fields.eg_dias ?? '—')} · ${laborPhase(visit.fields.dilatacion, visit.fields.fecha_hora_nacimiento)}`;
 }
+
+// Source: Variables clínicas v3, section A. Instructions are displayed, not recorded as performed.
+const HEMORRHAGE_GUIDANCE = [
+  {
+    title: 'Evaluación primaria',
+    text: 'Vía aérea libre; respiración y saturación de oxígeno; dos accesos venosos calibre 16 a 18; signos vitales y estado de conciencia. Valore signos de choque: pulso rápido, presión baja, palidez, llenado capilar lento y confusión.',
+  },
+  {
+    title: 'Precaución antes del examen',
+    text: 'Ante sospecha de placenta previa, no realice tacto vaginal ni espéculo antes de ubicar la placenta por ecografía abdominal. En abruptio, el equipo tratante puede considerar el tacto.',
+  },
+  {
+    title: 'Evaluación y causas posibles',
+    text: 'Indague cantidad, color e inicio del sangrado, dolor abdominal y antecedentes. Examine sin tacto; ausculte al bebé con frecuencia. Causas posibles: placenta previa, desprendimiento de placenta, ruptura del útero y causas locales del cuello uterino.',
+  },
+  {
+    title: 'Estabilización y traslado',
+    text: 'Líquidos por la vena según el estado; oxígeno a alto flujo si hay choque o compromiso del bebé; posición sobre el lado izquierdo y muestras según disponibilidad. Con trauma abdominal, sospeche desprendimiento aunque sangre poco. Documente Rh negativo para el hospital receptor sin retrasar el traslado urgente a mayor nivel.',
+  },
+] as const;
 
 export function VisitScreen({
   open = getVisitServices,
@@ -97,8 +137,10 @@ export function VisitScreen({
       );
       const result = await owner.save(visit, input, screen);
       if (services.current !== owner) return;
-      if (result.kind === 'invalid') setMessage(result.evaluation.errors.join('\n'));
-      else {
+      if (result.kind === 'invalid') {
+        setMessage(result.evaluation.errors.join('\n'));
+        return false;
+      } else {
         setDrafts((previous) => {
           const remaining = { ...previous };
           delete remaining[screen];
@@ -115,6 +157,7 @@ export function VisitScreen({
             ...result.evaluation.alerts,
           ].join('\n'),
         );
+        return true;
       }
     } catch {
       if (services.current === owner)
@@ -126,11 +169,13 @@ export function VisitScreen({
   }
 
   async function closeCurrent(closure: VisitClosure) {
-    if (!visit || !services.current || busy) return;
+    if (!visit || visit.closed || !services.current || busy || saving.current) return;
+    saving.current = true;
     setBusy(true);
     try {
       const updated = await services.current.closeVisit(visit, closure);
       setVisit(updated);
+      setTransferPreparation(false);
       setMessage('Cierre guardado en este dispositivo. Pendiente de sincronizar.');
     } catch (error) {
       setMessage(
@@ -139,8 +184,15 @@ export function VisitScreen({
           : 'No se pudo guardar el cierre. La visita conserva sus datos para reintentar.',
       );
     } finally {
+      saving.current = false;
       setBusy(false);
     }
+  }
+
+  async function prepareTransfer() {
+    if (!visit || busy || reviewScreen) return;
+    if (visit.completed || (await saveStep(initialFor('P-09'), 'P-09')))
+      setTransferPreparation(true);
   }
 
   const bothEmergenciesPositive =
@@ -187,9 +239,36 @@ export function VisitScreen({
   }
   function goBack() {
     if (busy || saving.current) return;
+    if (transferPreparation) {
+      setTransferPreparation(false);
+      return;
+    }
     if (previousScreen) showStep(previousScreen);
     else if (router.canGoBack()) router.back();
     else router.replace('/atencion-parto');
+  }
+  function goHome() {
+    if (busy || saving.current) return;
+    const leave = () => {
+      Keyboard.dismiss();
+      setAllowExit(true);
+      router.replace('/dashboard');
+    };
+    const hasDraft =
+      Object.keys(drafts).length > 0 ||
+      Boolean(closureAt && closureAt !== visit?.fields.hora_salida_traslado && !visit?.closed);
+    if (hasDraft) {
+      Alert.alert(
+        '¿Volver al inicio?',
+        'Los datos ya guardados se conservarán. Los cambios sin guardar de esta pantalla se perderán. Puedes cancelar y guardarlos antes de salir.',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Salir sin guardar cambios', onPress: leave },
+        ],
+      );
+      return;
+    }
+    leave();
   }
   function reviewNext() {
     if (!visit || busy) return;
@@ -197,14 +276,17 @@ export function VisitScreen({
       displayedScreen === 'P-06' && emergencyScreen ? visit.screen : INTAKE_FLOW[stepIndex + 1];
     showStep(next ?? null);
   }
-  usePreventRemove(!allowExit && (busy || previousScreen !== null), ({ data, repeat }) => {
-    if (data.action.type !== 'GO_BACK' && data.action.type !== 'POP') {
-      setAllowExit(true);
-      repeat();
-      return;
-    }
-    goBack();
-  });
+  usePreventRemove(
+    !allowExit && (busy || transferPreparation || previousScreen !== null),
+    ({ data, repeat }) => {
+      if (data.action.type !== 'GO_BACK' && data.action.type !== 'POP') {
+        setAllowExit(true);
+        repeat();
+        return;
+      }
+      goBack();
+    },
+  );
 
   return (
     <ScrollView
@@ -227,6 +309,9 @@ export function VisitScreen({
           style={styles.backButton}
         />
         <Text style={styles.topBarTitle}>Atención al parto</Text>
+        <Button icon="home-outline" testID="ap-go-home" disabled={busy} onPress={goHome}>
+          Inicio
+        </Button>
       </View>
       {visit ? (
         <View style={styles.contextCard}>
@@ -272,7 +357,30 @@ export function VisitScreen({
           alterar las respuestas.
         </Text>
       ) : null}
-      {visit && !visit.completed && !bothEmergenciesPositive && (
+      {visit?.screen === 'P-09' && !visit.closed && !reviewing && !transferPreparation ? (
+        <View style={styles.resultCard} accessibilityLabel="Protocolo de hemorragia anteparto">
+          <Text style={styles.progressTitle} accessibilityRole="header">
+            Hemorragia anteparto
+          </Text>
+          {typeof visit.fields.fecha_inicio_emergencia === 'string' ? (
+            <Text style={styles.contextDetail}>
+              Apertura del protocolo:{' '}
+              {formatDateTimeForDisplay(visit.fields.fecha_inicio_emergencia)}
+            </Text>
+          ) : null}
+          <Text style={styles.criticalNotice}>
+            Solicite ayuda e inicie el traslado urgente sin esperar diagnóstico. Consulte el
+            directorio institucional vigente para contactar a Hospital Padrino.
+          </Text>
+          {HEMORRHAGE_GUIDANCE.map((section) => (
+            <View key={section.title} style={styles.protocolSection}>
+              <Text style={styles.progressTitle}>{section.title}</Text>
+              <Text style={styles.resultText}>{section.text}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {visit && !transferPreparation && !visit.completed && !bothEmergenciesPositive && (
         <View
           style={reviewing ? styles.hidden : undefined}
           accessibilityElementsHidden={reviewing}
@@ -284,12 +392,15 @@ export function VisitScreen({
             initial={initialFor(visit.screen)}
             busy={busy}
             onDraftChange={(fields) => keepDraft(visit.screen, fields)}
-            onSave={(fields) => saveStep(fields)}
+            onSave={async (fields) => {
+              await saveStep(fields);
+            }}
           />
         </View>
       )}
       {visit &&
       displayedScreen &&
+      !transferPreparation &&
       (reviewing || (visit.completed && !visit.closed && !noEligible && !emergencyScreen)) ? (
         <View style={styles.resultCard}>
           <Text style={styles.contextDetail}>
@@ -303,7 +414,9 @@ export function VisitScreen({
             busy={busy}
             readOnly={!editingPrevious}
             onDraftChange={(fields) => keepDraft(displayedScreen, fields)}
-            onSave={(fields) => saveStep(fields, displayedScreen)}
+            onSave={async (fields) => {
+              await saveStep(fields, displayedScreen);
+            }}
           />
           {reviewing && !editingPrevious ? (
             <>
@@ -312,6 +425,89 @@ export function VisitScreen({
               </Button>
             </>
           ) : null}
+        </View>
+      ) : null}
+      {visit?.screen === 'P-07' && !reviewing && !transferPreparation ? (
+        <View
+          style={[
+            styles.resultCard,
+            visit.fields.clasificacion === 'Rojo'
+              ? styles.classificationRed
+              : visit.fields.clasificacion === 'Amarillo'
+                ? styles.classificationYellow
+                : visit.fields.clasificacion === 'Verde'
+                  ? styles.classificationGreen
+                  : undefined,
+          ]}
+          accessibilityLabel="Resultado de clasificación obstétrica"
+        >
+          <Text style={styles.progressTitle} accessibilityRole="header">
+            Clasificación de ingreso
+          </Text>
+          <Text style={styles.resultText}>
+            {typeof visit.fields.clasificacion === 'string'
+              ? visit.fields.clasificacion
+              : 'Complete los datos de clasificación.'}
+          </Text>
+          {visit.guidance?.map((guidance, index) => (
+            <Text key={`${index}-${guidance}`} style={styles.resultText}>
+              {guidance}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+      {visit?.screen === 'P-09' && !reviewing && !visit.closed && !transferPreparation ? (
+        <Button
+          mode="contained"
+          testID="ap-open-transfer-preparation"
+          buttonColor={colors.primary}
+          textColor={colors.surface}
+          disabled={busy}
+          style={styles.primaryButton}
+          contentStyle={styles.controlContent}
+          onPress={() => {
+            void prepareTransfer();
+          }}
+        >
+          Registrar traslado
+        </Button>
+      ) : null}
+      {transferPreparation && visit?.screen === 'P-09' && !visit.closed ? (
+        <View testID="ap-transfer-preparation-screen" style={styles.resultCard}>
+          <Text variant="headlineSmall" style={styles.progressTitle} accessibilityRole="header">
+            Preparación de remisión
+          </Text>
+          <Text style={styles.resultText}>Desenlace: Remisión</Text>
+          <DateOnlyField
+            label="Fecha y hora de salida del traslado"
+            includeTime
+            value={transferAt || null}
+            disabled={busy}
+            testID="ap-transfer-time"
+            pickerTitle="Seleccione fecha y hora del traslado"
+            onChange={setClosureAt}
+          />
+          <Button
+            mode="contained"
+            buttonColor={colors.primary}
+            textColor={colors.surface}
+            style={styles.primaryButton}
+            contentStyle={styles.controlContent}
+            testID="ap-confirm-transfer"
+            disabled={busy || !transferAt}
+            onPress={() => {
+              void closeCurrent({ kind: 'referral', at: transferAt });
+            }}
+          >
+            Confirmar remisión y cerrar
+          </Button>
+          <Button
+            testID="ap-return-to-hemorrhage-protocol"
+            disabled={busy}
+            onPress={() => setTransferPreparation(false)}
+          >
+            Atrás
+          </Button>
         </View>
       ) : null}
       {visit?.completed && noEligible && !reviewing ? (
@@ -336,25 +532,24 @@ export function VisitScreen({
           </Button>
         </View>
       ) : null}
-      {visit?.completed && emergencyScreen && !reviewing ? (
+      {visit?.completed &&
+      !visit.closed &&
+      emergencyScreen &&
+      !reviewing &&
+      !transferPreparation ? (
         <View style={styles.resultCard}>
           {screenNote ? <Text style={styles.contextDetail}>{screenNote}</Text> : null}
           <Text style={styles.resultText}>
             La emergencia queda abierta y la visita permanece activa hasta registrar la remisión.
           </Text>
-          <TextInput
-            mode="outlined"
-            label="Hora de salida del traslado"
-            placeholder="AAAA-MM-DDTHH:mm:ssZ"
-            value={closureAt}
+          <DateOnlyField
+            label="Fecha y hora de salida del traslado"
+            value={transferAt || null}
             disabled={busy}
+            includeTime
             testID="ap-emergency-referral-time"
-            outlineColor={colors.border}
-            activeOutlineColor={colors.primary}
-            outlineStyle={styles.inputOutline}
-            textColor={colors.text}
-            style={styles.input}
-            onChangeText={setClosureAt}
+            pickerTitle="Seleccione fecha y hora del traslado"
+            onChange={setClosureAt}
           />
           <Button
             mode="contained"
@@ -371,8 +566,7 @@ export function VisitScreen({
             Registrar remisión y cerrar
           </Button>
           <Text style={styles.contextDetail}>
-            Contacto de Hospital Padrino: consulte el directorio institucional vigente. El contacto
-            telefónico aún no viene en los recursos verificados de esta build.
+            Consulte el directorio institucional vigente para contactar a Hospital Padrino.
           </Text>
         </View>
       ) : null}
@@ -385,14 +579,17 @@ export function VisitScreen({
           Ingreso inicial guardado. La visita permanece activa para consulta y cierre posterior.
         </Text>
       ) : null}
-      {visit && !visit.closed && Object.entries(visit.fields).length ? (
+      {visit && !visit.closed && !transferPreparation && Object.entries(visit.fields).length ? (
         <View style={styles.summaryCard}>
           <Text style={styles.progressTitle}>Datos registrados</Text>
-          {Object.entries(visit.fields).map(([field, value]) => (
-            <Text key={field} style={styles.summaryItem}>
-              {field}: {String(value ?? 'Sin dato')}
-            </Text>
-          ))}
+          {Object.entries(visit.fields)
+            .filter(([field, value]) => !field.startsWith('remision_') || value === true)
+            .map(([field, value]) => (
+              <Text key={field} style={styles.summaryItem}>
+                {formDefinitions.campos[field]?.etiqueta ?? field.replaceAll('_', ' ')}:{' '}
+                {displayCapturedValue(field, value)}
+              </Text>
+            ))}
         </View>
       ) : null}
       <Button testID="ap-previous-step-footer" disabled={busy} onPress={goBack}>
@@ -403,6 +600,10 @@ export function VisitScreen({
 }
 
 const styles = StyleSheet.create({
+  protocolSection: { gap: designTokens.space.xs },
+  classificationRed: { borderColor: colors.critical, backgroundColor: colors.criticalBackground },
+  classificationYellow: { borderColor: colors.warning, backgroundColor: colors.warningBackground },
+  classificationGreen: { borderColor: colors.success, backgroundColor: colors.successBackground },
   hidden: { display: 'none' },
   content: {
     flexGrow: 1,
@@ -423,6 +624,7 @@ const styles = StyleSheet.create({
     borderRadius: designTokens.radius.button,
   },
   topBarTitle: {
+    flex: 1,
     color: colors.primary,
     fontSize: designTokens.typography.labelSize,
     fontWeight: '700',

@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { createRulesAdapter } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router, usePreventRemove } from 'expo-router';
@@ -207,17 +209,25 @@ it('preserves the emergency branch and referral draft while consulting previous 
   });
   await render(<VisitScreen open={owner.open} />);
   await screen.findByTestId('ap-emergency-referral-time');
-  await fireEvent.changeText(
-    screen.getByTestId('ap-emergency-referral-time'),
-    '2026-12-09T09:00:00-05:00',
-  );
+  jest.replaceProperty(Platform, 'OS', 'android');
+  await fireEvent.press(screen.getByTestId('ap-emergency-referral-time'));
+  const selected = new Date(2026, 11, 9, 9, 0);
+  await act(async () => {
+    jest.mocked(DateTimePickerAndroid.open).mock.calls.at(-1)![0].onChange!(
+      { type: 'set' } as never,
+      selected,
+    );
+    jest.mocked(DateTimePickerAndroid.open).mock.calls.at(-1)![0].onChange!(
+      { type: 'set' } as never,
+      selected,
+    );
+  });
   await fireEvent.press(screen.getByTestId('ap-previous-step'));
   expect(screen.queryByTestId('ap-emergency-close-referral')).toBeNull();
   expect(screen.queryByTestId('ap-save-step')).toBeNull();
   await fireEvent.press(screen.getByTestId('ap-review-next'));
-  expect(screen.getByTestId('ap-emergency-referral-time').props.value).toBe(
-    '2026-12-09T09:00:00-05:00',
-  );
+  expect(screen.getByText('09/12/2026 09:00')).toBeTruthy();
+  jest.restoreAllMocks();
   expect(owner.visit.screen).toBe('P-09');
   expect(owner.save).not.toHaveBeenCalled();
 });

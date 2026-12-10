@@ -11,11 +11,21 @@ import { DateOnlyField } from './date-only-field';
 import { clinicalNumberHint, parseClinicalNumber } from './clinical-number';
 import { formatDateTimeForStorage } from './date-only';
 import { municipalityOptionsFor } from './municipality-options';
+import { REFERRAL_FIELD_NAMES, referralCapture } from '../domain/referral-criteria';
+import { ReferralCriteriaFields } from './referral-criteria-fields';
+const referralFieldNames = new Set(REFERRAL_FIELD_NAMES);
 
 const presentationLabels: Readonly<Record<string, string>> = {
   Cefálica: 'Cefálica (de cabeza)',
   Podálica: 'Podálica (de nalgas o pies)',
   Transversa: 'Transversa (atravesado)',
+};
+
+const variabilityLabels: Readonly<Record<string, string>> = {
+  Ausente: 'Ausente (menor de 5)',
+  Mínima: 'Mínima (5 a 10)',
+  Normal: 'Normal (11 a 25)',
+  Marcada: 'Marcada (mayor de 25)',
 };
 
 const emptyMunicipalityOptions: readonly SelectOption<string>[] = [];
@@ -126,7 +136,7 @@ export function VisitStepForm({
   }
   function save() {
     if (readOnly) return;
-    const normalized = { ...values };
+    const normalized = { ...(screen === 'P-07' ? referralCapture(values).fields : values) };
     const errors: Record<string, string> = {};
     for (const name of definition.campos) {
       const field = formDefinitions.campos[name];
@@ -145,33 +155,38 @@ export function VisitStepForm({
         {definition.titulo}
       </Text>
       {definition.nota ? <Text style={styles.note}>{definition.nota}</Text> : null}
+      {screen === 'P-07' ? (
+        <ReferralCriteriaFields
+          values={values}
+          disabled={controlsDisabled}
+          onChange={(patch) => {
+            const next = { ...values, ...patch };
+            setValues(next);
+            onDraftChange?.(next);
+          }}
+        />
+      ) : null}
       {definition.campos.map((name) => {
+        if (screen === 'P-07' && (name === 'criterio_remision' || referralFieldNames.has(name)))
+          return null;
         const field = formDefinitions.campos[name];
         if (!field || !isFieldVisible(name, values)) return null;
-        if (name === 'categoria_fetal' && (screen === 'P-05' || screen === 'P-07')) {
-          const category = values[name];
-          return (
-            <View key={name} style={{ gap: 4 }}>
-              <Text>{field.etiqueta}</Text>
-              <Text accessibilityLabel={field.etiqueta}>
-                {typeof category === 'string' && category.length > 0
-                  ? category
-                  : 'La categoría se mostrará cuando exista una regla clínica aprobada que pueda calcularla.'}
-              </Text>
-            </View>
-          );
-        }
         const options = field.tipo === 'booleano' ? [true, false] : field.opciones;
-        const label = field.unidad ? `${field.etiqueta} (${field.unidad})` : field.etiqueta;
+        const fieldLabel = name === 'variabilidad' ? 'Variabilidad' : field.etiqueta;
+        const label = field.unidad ? `${fieldLabel} (${field.unidad})` : fieldLabel;
         const numeric = ['entero', 'decimal'].includes(field.tipo);
         const required = isFieldRequired(name, screen, values);
         const displayLabel = required ? `${label} *` : label;
         return (
           <View key={name} style={styles.field}>
             {field.ayuda ? <Text style={styles.help}>{field.ayuda}</Text> : null}
-            {field.tipo === 'fecha' || (screen === 'P-02' && name === 'fecha_ingreso') ? (
+            {field.tipo === 'fecha' || field.tipo === 'fechaHora' ? (
               <DateOnlyField
-                includeTime={name === 'fecha_ingreso'}
+                includeTime={field.tipo === 'fechaHora'}
+                testID={`ap-${name}-picker`}
+                pickerTitle={
+                  field.tipo === 'fechaHora' ? `Seleccione ${label.toLowerCase()}` : undefined
+                }
                 label={displayLabel}
                 value={typeof values[name] === 'string' ? values[name] : null}
                 disabled={controlsDisabled}
@@ -212,7 +227,11 @@ export function VisitStepForm({
                   options={(field.opciones ?? []).map((option) => ({
                     value: option,
                     label:
-                      name === 'presentacion' ? (presentationLabels[option] ?? option) : option,
+                      name === 'presentacion'
+                        ? (presentationLabels[option] ?? option)
+                        : name === 'variabilidad'
+                          ? (variabilityLabels[option] ?? option)
+                          : option,
                   }))}
                   disabled={controlsDisabled}
                   onSelect={(value) => setField(name, value)}

@@ -77,7 +77,7 @@ it('keeps a bleeding-positive result in P-06 while V-12 is unresolved', () => {
   expect(isFieldRequired('prolapso_tamizaje', 'P-06', { sangrado_tamizaje: true })).toBe(false);
 });
 
-it('allows a single prolapse positive and keeps its unconfirmed return pending', () => {
+it('allows a single prolapse positive and returns to triage when it is discarded under v3', () => {
   const screening = rules.evaluate('P-06', { prolapso_tamizaje: true });
   expect(screening).toMatchObject({ nextScreen: 'P-22', complete: false, errors: [] });
   expect(screening.alerts.join(' ')).toContain(
@@ -86,13 +86,13 @@ it('allows a single prolapse positive and keeps its unconfirmed return pending',
   expect(isFieldRequired('sangrado_tamizaje', 'P-06', { prolapso_tamizaje: true })).toBe(false);
 
   const discarded = rules.evaluate('P-22', { prolapso_confirmado: false });
-  expect(discarded).toMatchObject({ nextScreen: 'P-22', complete: false, errors: [] });
-  expect(discarded.alerts.join(' ')).toMatch(/V-13.*V-47/);
+  expect(discarded).toMatchObject({ nextScreen: 'P-06', complete: false, errors: [] });
+  expect(discarded.derivedFields?.prolapso_tamizaje).toBe(false);
 });
 
 it('requires both emergency responses only when there is no positive answer', () => {
   const result = rules.evaluate('P-06', { sangrado_tamizaje: false });
-  expect(result.errors).toContain('Complete este campo para continuar.');
+  expect(result.errors.join(' ')).toContain('Complete este campo para continuar.');
   expect(isFieldRequired('prolapso_tamizaje', 'P-06', { sangrado_tamizaje: false })).toBe(true);
 });
 
@@ -161,7 +161,7 @@ it('presents an existing classification and its conduct without enabling P-14', 
     prolapso_tamizaje: false,
   });
   expect(unresolved.complete).toBe(false);
-  expect(unresolved.derivedFields?.clasificacion).toBeUndefined();
+  expect(unresolved.derivedFields?.clasificacion).toBeNull();
 });
 
 it('maps the P-09 placental precaution to the approved MSG-11 text', () => {
@@ -171,20 +171,26 @@ it('maps the P-09 placental precaution to the approved MSG-11 text', () => {
   );
 });
 
-it('does not require or infer a fetal category when the approved algorithm is unavailable', () => {
+it('requires the fetal category selected by the professional under Variables v3', () => {
   const result = rules.evaluate('P-05', {
     fcf: 145,
     variabilidad: 'Normal',
     aceleraciones: 'Presentes',
     desaceleraciones: 'Ninguna',
   });
-  expect(result.errors).toEqual([]);
-  expect(result.nextScreen).toBe('P-06');
-  expect(result.alerts).toContain(
-    'La categoría fetal se mostrará cuando exista una regla clínica aprobada que pueda calcularla.',
-  );
+  expect(result.errors.join(' ')).toContain('Categoría del trazado');
+  expect(result.nextScreen).toBe('P-05');
   expect(result.derivedFields?.categoria_fetal).toBeUndefined();
 });
+it.each(['I', 'II', 'III', 'Sin monitoría (solo auscultación)'])(
+  'accepts manual category %s without calculating it from FCF',
+  (categoria_fetal) => {
+    const result = rules.evaluate('P-05', { fcf: 145, categoria_fetal });
+    expect(result.errors).toEqual([]);
+    expect(result.nextScreen).toBe('P-06');
+    expect(result.derivedFields?.categoria_fetal).toBeUndefined();
+  },
+);
 
 it('accepts an independent unavailable weight or height flag without calculating BMI', () => {
   const shared = {
@@ -238,4 +244,27 @@ it('rejects future admission time and fractional dilation; permits optional memb
       borramiento: 35,
     }).errors,
   ).toEqual([]);
+});
+
+it('routes bleeding to P-09 only for the eligible AP admission scope approved in the functional disposition', () => {
+  const result = rules.evaluate('P-06', {
+    ...eligible,
+    elegibilidad: 'Elegible',
+    sangrado_tamizaje: true,
+    prolapso_tamizaje: false,
+  });
+  expect(result).toMatchObject({ errors: [], nextScreen: 'P-09', complete: false });
+  expect(result.derivedFields).toMatchObject({
+    emergencia_abierta: true,
+    dilatacion_no_evaluada_por_sangrado: true,
+  });
+  expect(
+    rules.evaluate('P-06', {
+      ...eligible,
+      eg_semanas: 36,
+      elegibilidad: 'Elegible',
+      sangrado_tamizaje: true,
+      prolapso_tamizaje: false,
+    }).nextScreen,
+  ).toBe('P-06');
 });

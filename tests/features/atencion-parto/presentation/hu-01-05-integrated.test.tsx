@@ -1,3 +1,4 @@
+import { REFERRAL_GROUPS } from '../../../../src/features/atencion-parto/domain/referral-criteria';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,6 +63,7 @@ const fetal = {
   variabilidad: 'Normal',
   aceleraciones: 'Presentes',
   desaceleraciones: 'Ninguna',
+  categoria_fetal: 'I',
 };
 const triage = { sangrado_tamizaje: false, prolapso_tamizaje: false };
 const gyn = { contracciones_10: 3, duracion_contracciones: 40, dilatacion: 4 };
@@ -156,7 +158,12 @@ it('HU-01/02/04/05 captures through real forms and HU-03 resumes after closing a
           await fireEvent.press(screen.getByTestId(`ap-${name}-select`));
           await fireEvent.press(
             screen.getByRole('button', {
-              name: name === 'presentacion' ? `${value} (de cabeza)` : String(value),
+              name:
+                name === 'presentacion'
+                  ? `${value} (de cabeza)`
+                  : name === 'variabilidad'
+                    ? `${value} (11 a 25)`
+                    : String(value),
             }),
           );
         } else if (typeof value === 'boolean')
@@ -191,10 +198,41 @@ it('HU-01/02/04/05 captures through real forms and HU-03 resumes after closing a
       tipo_paciente: 'Embarazada',
       tamizaje: 'Ambos negativos',
     });
+    await render(
+      <VisitStepForm
+        screen="P-07"
+        initial={visit.fields}
+        busy={false}
+        onSave={async (fields) => {
+          const result = await saveVisitStep(
+            connection.repository,
+            rules,
+            visit,
+            fields,
+            () => `fixture-op-${++operation}`,
+            now,
+          );
+          expect(result.kind).toBe('saved');
+          if (result.kind === 'saved') visit = result.visit;
+        }}
+      />,
+    );
+    for (const group of REFERRAL_GROUPS) {
+      if (group.id !== 'base') await fireEvent.press(screen.getByTestId(`ap-referral-${group.id}`));
+      await fireEvent.press(screen.getByTestId(`ap-${group.noneKey}`));
+    }
+    await fireEvent.press(screen.getByTestId('ap-save-step'));
+    await cleanup();
+    expect(visit).toMatchObject({
+      screen: 'P-07',
+      revision: 7,
+      completed: true,
+      fields: { criterio_remision: false, clasificacion: 'Verde', ...gyn },
+    });
     expect(await connection.repository.list()).toHaveLength(1);
     expect(
       connection.sqlite.prepare('SELECT COUNT(*) AS count FROM ap_operation').get(),
-    ).toMatchObject({ count: 6 });
+    ).toMatchObject({ count: 7 });
     // A server-confirmed closed visit must leave the active list and cannot resume.
     const closed = { ...visit, closed: true };
     connection.sqlite
@@ -475,8 +513,8 @@ it('edits a previous intake stage with real rules and SQLite, recalculates age a
     }
     expect(visit).toMatchObject({
       revision: 8,
-      screen: 'P-04',
-      completed: true,
+      screen: 'P-07',
+      completed: false,
       fields: { fecha_nacimiento: '1999-05-10', edad_anios: 27, ...gyn },
     });
     expect(await connection.repository.get(visit.id)).toEqual(visit);

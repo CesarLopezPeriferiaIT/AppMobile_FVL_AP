@@ -1,5 +1,6 @@
 import type { VisitResources } from '../application/ports';
 import type { Capture, ScreenId } from '../domain/visit';
+import { REFERRAL_FIELD_NAMES, referralCapture } from '../domain/referral-criteria';
 
 export interface FieldDefinition {
   readonly etiqueta: string;
@@ -29,8 +30,9 @@ interface Engine {
   ): {
     estado: string;
     reglasDisparadas: string[];
-    errores?: { campo?: string; mensaje: string }[];
-    alertas: { mensaje: string }[];
+    errores?: { campo?: string; codigo?: string; mensaje: string }[];
+    alertas: { codigo?: string; nivel?: string; mensaje: string }[];
+    conductas: { mensaje: string }[];
     resultados: { campo: string; valor: unknown }[];
     siguientePantalla: string | null;
     explicacion: { motivo: string };
@@ -49,9 +51,26 @@ const allowedVisitScreens: readonly ScreenId[] = [
   'P-04',
   'P-05',
   'P-06',
+  'P-07',
   'P-09',
   'P-22',
 ];
+// V3 capture is manual. The bleeding route is scoped to a previously eligible AP intake.
+function eligibleBleedingScope(fields: Capture): boolean {
+  return (
+    fields.elegibilidad === 'Elegible' &&
+    typeof fields.eg_semanas === 'number' &&
+    fields.eg_semanas >= 37 &&
+    fields.embarazo_gemelar === false &&
+    fields.cesarea_previa === false &&
+    fields.presentacion === 'Cefálica'
+  );
+}
+const messageText: Readonly<Record<string, string>> = {
+  'MSG-10': 'Posible prolapso de cordón: se abre el protocolo. Confirme por tacto vaginal.',
+  'MSG-11':
+    'No realice tacto vaginal ni espéculo antes de ubicar la placenta por ecografía abdominal. En abruptio, el equipo tratante puede considerar el tacto.',
+};
 
 export function isFieldVisible(name: string, fields: Capture): boolean {
   const hiddenWhen = formDefinitions.campos[name]?.ocultoSi;
@@ -82,12 +101,29 @@ export function createRulesAdapter(
   now: () => string,
   verifiedEngineVersion = ruleSetId,
 ): VisitResources {
-  if (verifiedEngineVersion !== engine.configuracion.version) {
+  if (verifiedEngineVersion !== engine.configuracion.version)
     throw new Error('RULE_VERSION_UNAVAILABLE');
-  }
   return {
     ruleSetId,
     evaluate(screen, fields) {
+      if (
+        screen === 'P-07' &&
+        (REFERRAL_FIELD_NAMES.some((key) => Object.hasOwn(fields, key)) ||
+          typeof fields.criterio_remision !== 'boolean')
+      ) {
+        const referral = referralCapture(fields);
+        if (referral.errors.length)
+          return {
+            errors: referral.errors,
+            alerts: [],
+            guidance: [],
+            eligible: null,
+            nextScreen: screen,
+            complete: false,
+            derivedFields: { clasificacion: null },
+          };
+        fields = referral.fields;
+      }
       const names = formDefinitions.pantallas[screen].campos;
       const input = Object.fromEntries(
         Object.entries(fields).filter(([key]) => names.includes(key)),
@@ -96,12 +132,7 @@ export function createRulesAdapter(
         Object.entries(fields).filter(([key]) => !names.includes(key)),
       );
       const evaluatedAt = now();
-      const fetalCategoryPending =
-        screen === 'P-05' &&
-        typeof fields.fcf === 'number' &&
-        (fields.categoria_fetal === null ||
-          fields.categoria_fetal === undefined ||
-          fields.categoria_fetal === '');
+      const bleedingThresholdValidated = eligibleBleedingScope(fields);
       const bleedingGatePending =
         screen === 'P-06' &&
         fields.sangrado_tamizaje === true &&
@@ -113,7 +144,6 @@ export function createRulesAdapter(
         screen === 'P-06' &&
         (fields.sangrado_tamizaje === true || fields.prolapso_tamizaje === true);
       const fieldsNotRequired = [
-        ...(fetalCategoryPending ? ['categoria_fetal'] : []),
         ...(hasAnyPositive && fields.prolapso_tamizaje === true && fields.sangrado_tamizaje !== true
           ? ['sangrado_tamizaje']
           : []),
@@ -125,9 +155,13 @@ export function createRulesAdapter(
         ahora: evaluatedAt,
         camposNoExigibles: fieldsNotRequired,
       });
+      const errors = decision.errores ?? [];
       const eligibility =
         decision.resultados.find((result) => result.campo === 'elegibilidad')?.valor ??
         fields.elegibilidad;
+      const classification = decision.resultados.find(
+        (result) => result.campo === 'clasificacion',
+      )?.valor;
       const eligible =
         eligibility === 'Elegible' ? true : eligibility === 'No elegible' ? false : null;
       const destination = decision.siguientePantalla;
@@ -135,16 +169,24 @@ export function createRulesAdapter(
         screen === 'P-06' &&
         fields.sangrado_tamizaje === false &&
         fields.prolapso_tamizaje === false;
-      const anyEmergencyPositive =
+      const bleedingPositiveWithoutThreshold = bleedingGatePending;
+      const emergencyActivated =
         screen === 'P-06' &&
-        (fields.sangrado_tamizaje === true || fields.prolapso_tamizaje === true);
-      const nextScreen = bothEmergenciesNegative
-        ? 'P-04'
-        : screen === 'P-22' && fields.prolapso_confirmado === false
-          ? 'P-06'
-          : allowedVisitScreens.includes(destination as ScreenId)
-            ? (destination as ScreenId)
-            : screen;
+        (fields.prolapso_tamizaje === true ||
+          (fields.sangrado_tamizaje === true && bleedingThresholdValidated));
+      const nextScreen = bleedingPositiveWithoutThreshold
+        ? 'P-06'
+        : bothEmergenciesNegative
+          ? 'P-04'
+          : screen === 'P-22' && fields.prolapso_confirmado === false
+            ? 'P-06'
+            : screen === 'P-04'
+              ? 'P-07'
+              : prolapsePositiveWithoutBleeding
+                ? 'P-22'
+                : allowedVisitScreens.includes(destination as ScreenId)
+                  ? (destination as ScreenId)
+                  : screen;
       const derivedFields = Object.fromEntries(
         decision.resultados.map((result) => [result.campo, result.valor as Capture[string]]),
       );
@@ -161,7 +203,7 @@ export function createRulesAdapter(
           'El umbral gestacional para activar el protocolo de hemorragia sigue pendiente de validación. Se conserva la respuesta y se mantiene este paso.',
         );
       }
-      if (fetalCategoryPending) alerts.push(fetalCategoryMessage);
+
       if (
         prolapsePositiveWithoutBleeding &&
         fields.sangrado_tamizaje !== false &&
@@ -170,13 +212,10 @@ export function createRulesAdapter(
         alerts.push(messageText['MSG-10']);
       }
       return {
-        errors:
-          decision.estado === 'invalido'
-            ? (decision.errores ?? []).map((error) => {
-                const label = error.campo && formDefinitions.campos[error.campo]?.etiqueta;
-                return label ? `${label}: ${error.mensaje}` : error.mensaje;
-              })
-            : [],
+        errors: errors.map((error) => {
+          const label = error.campo && formDefinitions.campos[error.campo]?.etiqueta;
+          return label ? `${label}: ${error.mensaje}` : error.mensaje;
+        }),
         alerts: [
           ...alerts,
           ...(decision.estado === 'pendiente' &&
@@ -189,13 +228,16 @@ export function createRulesAdapter(
         eligible,
         nextScreen,
         complete:
-          screen === 'P-04' ||
           screen === 'P-09' ||
-          (screen === 'P-22' && nextScreen !== 'P-06') ||
+          (screen === 'P-07' && typeof classification === 'string') ||
+          (screen === 'P-22' && fields.prolapso_confirmado === true) ||
           (screen === 'P-01' && eligible === false),
         derivedFields: {
           ...derivedFields,
-          ...(anyEmergencyPositive
+          ...(screen === 'P-07'
+            ? { clasificacion: typeof classification === 'string' ? classification : null }
+            : {}),
+          ...(emergencyActivated
             ? {
                 emergencia_abierta: true,
                 fecha_inicio_emergencia: fields.fecha_inicio_emergencia ?? evaluatedAt,

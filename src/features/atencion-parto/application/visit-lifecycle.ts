@@ -9,7 +9,10 @@ export type VisitClosure =
   | { readonly kind: 'referral'; readonly at: string };
 
 function validPastDateTime(value: string, now: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value);
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(
+      value,
+    );
   if (!match) return false;
   const year = Number(match[1]);
   const month = Number(match[2]);
@@ -19,8 +22,15 @@ function validPastDateTime(value: string, now: string): boolean {
   const monthDays = daysInMonth[month - 1];
   const capturedAt = Date.parse(value);
   const currentTime = Date.parse(now);
-  return year > 0 && monthDays !== undefined && day >= 1 && day <= monthDays &&
-    Number.isFinite(capturedAt) && Number.isFinite(currentTime) && capturedAt <= currentTime;
+  return (
+    year > 0 &&
+    monthDays !== undefined &&
+    day >= 1 &&
+    day <= monthDays &&
+    Number.isFinite(capturedAt) &&
+    Number.isFinite(currentTime) &&
+    capturedAt <= currentTime
+  );
 }
 
 async function persistLifecycleEvent(
@@ -74,7 +84,11 @@ export async function confirmVisitContinues(
   return persistLifecycleEvent(
     repository,
     visit,
-    { paciente_sigue_en_atencion: true, fecha_confirmacion_continuidad: at, cierre_pendiente: false },
+    {
+      paciente_sigue_en_atencion: true,
+      fecha_confirmacion_continuidad: at,
+      cierre_pendiente: false,
+    },
     newId,
     () => at,
     'CONTINUITY_CONFIRMED',
@@ -110,8 +124,10 @@ export async function closeVisitLocally(
   const capturedAt = now();
   const at = 'at' in closure ? closure.at : undefined;
   if (at && !validPastDateTime(at, capturedAt)) throw new Error('INVALID_CLOSURE_DATETIME');
-  if (closure.kind === 'not-eligible' &&
-      (visit.eligible !== false || visit.fields.emergencia_abierta === true)) {
+  if (
+    closure.kind === 'not-eligible' &&
+    (visit.eligible !== false || visit.fields.emergencia_abierta === true)
+  ) {
     throw new Error('INVALID_NOT_ELIGIBLE_CLOSURE');
   }
   const fields: Record<string, string | boolean> = {
@@ -142,15 +158,12 @@ export async function closeVisitLocally(
     case 'referral':
       fields.desenlace = 'Remisión';
       fields.fecha_hora_remision = closure.at;
+      fields.hora_salida_traslado = closure.at;
       break;
   }
-  return persistLifecycleEvent(
-    repository,
-    visit,
-    fields,
-    newId,
-    () => capturedAt,
-    'VISIT_CLOSED',
-    { closed: true, completed: true, closePending: false },
-  );
+  return persistLifecycleEvent(repository, visit, fields, newId, () => capturedAt, 'VISIT_CLOSED', {
+    closed: true,
+    completed: true,
+    closePending: false,
+  });
 }
