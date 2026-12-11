@@ -87,12 +87,16 @@ it('allows a single prolapse positive and keeps its unconfirmed return pending',
 
   const discarded = rules.evaluate('P-22', { prolapso_confirmado: false });
   expect(discarded).toMatchObject({ nextScreen: 'P-22', complete: false, errors: [] });
-  expect(discarded.alerts.join(' ')).toMatch(/V-13.*V-47/);
+  expect(discarded.alerts.join(' ')).toContain(
+    'El regreso tras descartar el prolapso está pendiente de validación.',
+  );
 });
 
 it('requires both emergency responses only when there is no positive answer', () => {
   const result = rules.evaluate('P-06', { sangrado_tamizaje: false });
-  expect(result.errors).toContain('Complete este campo para continuar.');
+  expect(result.errors).toContain(
+    'Resultado del tamizaje de prolapso de cordón: Complete este campo para continuar.',
+  );
   expect(isFieldRequired('prolapso_tamizaje', 'P-06', { sangrado_tamizaje: false })).toBe(true);
 });
 
@@ -130,7 +134,7 @@ it('routes through fetal wellbeing and emergency triage before ordinary gynecolo
       duracion_contracciones: 40,
       dilatacion: 4,
     }),
-  ).toMatchObject({ nextScreen: 'P-07', complete: false });
+  ).toMatchObject({ nextScreen: 'P-04', complete: true });
 });
 
 it('presents an existing classification and its conduct without enabling P-14', () => {
@@ -150,7 +154,7 @@ it('presents an existing classification and its conduct without enabling P-14', 
   });
   expect(result).toMatchObject({
     nextScreen: 'P-07',
-    complete: true,
+    complete: false,
     derivedFields: { clasificacion: 'Verde' },
   });
   expect(result.guidance).toContain('Continuar en nivel I según Variables clínicas.');

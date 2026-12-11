@@ -1,4 +1,4 @@
-import type { Capture, ScreenId } from './visit';
+import type { Capture, ScreenId, Visit } from './visit';
 
 export interface VisitOperation {
   readonly schemaVersion: 1;
@@ -6,6 +6,7 @@ export interface VisitOperation {
   readonly visitId: string;
   readonly type: 'CREATE_VISIT' | 'RECORD_EVENTS';
   readonly baseVersion: string | null;
+  readonly snapshot?: Visit;
   readonly payload: {
     readonly episodeId: string;
     readonly openedAt: string;
@@ -24,4 +25,12 @@ export interface VisitReceipt {
   readonly resultVersion: string;
   readonly receiptId?: string;
   readonly acknowledgedAt?: string;
+}
+
+export interface VisitDelivery {
+  readonly visitId: string;
+  readonly closed: boolean;
+  readonly remaining: number;
+  readonly updatedAt: string;
+  readonly state: 'pending' | 'sent' | 'failed' | 'conflict';
 }

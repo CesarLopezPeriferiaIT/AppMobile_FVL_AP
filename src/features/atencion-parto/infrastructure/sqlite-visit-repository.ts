@@ -1,7 +1,7 @@
 import type { SqlDatabase } from '../../offline/infrastructure/sql-database';
 import type { VisitRepository } from '../application/ports';
 import type { Visit } from '../domain/visit';
-import type { VisitOperation, VisitReceipt } from '../domain/sync-contract';
+import type { VisitOperation, VisitReceipt, VisitDelivery } from '../domain/sync-contract';
 
 /**
  * Imports a former site-scoped database into the account partition without
@@ -21,11 +21,19 @@ export async function importLegacyVisitPartition(
   if (existing) return;
 
   const visits = await source.all<{
-    id: string; revision: number; updated_at: string; closed: number; body: string;
+    id: string;
+    revision: number;
+    updated_at: string;
+    closed: number;
+    body: string;
   }>('SELECT id, revision, updated_at, closed, body FROM ap_visit ORDER BY updated_at, id');
   const operations = await source.all<{
-    op_id: string; visit_id: string; body: string; sent: number;
-    receipt: string | null; protected_request: string | null;
+    op_id: string;
+    visit_id: string;
+    body: string;
+    sent: number;
+    receipt: string | null;
+    protected_request: string | null;
   }>(
     'SELECT op_id, visit_id, body, sent, receipt, protected_request FROM ap_operation ORDER BY sequence',
   );
@@ -39,7 +47,14 @@ export async function importLegacyVisitPartition(
     for (const operation of operations) {
       await destination.run(
         'INSERT OR IGNORE INTO ap_operation(op_id, visit_id, body, sent, receipt, protected_request) VALUES(?, ?, ?, ?, ?, ?)',
-        [operation.op_id, operation.visit_id, operation.body, operation.sent, operation.receipt, operation.protected_request],
+        [
+          operation.op_id,
+          operation.visit_id,
+          operation.body,
+          operation.sent,
+          operation.receipt,
+          operation.protected_request,
+        ],
       );
     }
     await destination.run(
@@ -49,7 +64,14 @@ export async function importLegacyVisitPartition(
   });
 }
 
-export function createVisitRepository(database: SqlDatabase): VisitRepository & {
+export function createVisitRepository(
+  database: SqlDatabase,
+  requiresSnapshot = false,
+): VisitRepository & {
+  delivery(): Promise<VisitDelivery[]>;
+  recordDeliveryProblem(opId: string, kind: 'failed' | 'conflict'): Promise<void>;
+  readModuleBundle(siteId: string): Promise<string | null>;
+  replaceModuleBundle(siteId: string, body: string): Promise<void>;
   prepareRequest(opId: string, protect: () => Promise<string>): Promise<string>;
 } {
   // All reads and writes share the same queue to prevent interleaving transactions.
@@ -97,16 +119,81 @@ export function createVisitRepository(database: SqlDatabase): VisitRepository & 
           await database.run('INSERT INTO ap_operation(op_id, visit_id, body) VALUES(?, ?, ?)', [
             operation.opId,
             visit.id,
-            JSON.stringify(operation),
+            JSON.stringify({ ...operation, snapshot: stored }),
           ]);
         }),
       ),
+    delivery: () =>
+      serial(async () => {
+        const rows = await database.all<{
+          visit_id: string;
+          closed: number;
+          updated_at: string;
+          remaining: number;
+          has_conflict: number;
+          has_failed: number;
+        }>(
+          `SELECT o.visit_id, v.closed, v.updated_at, SUM(CASE WHEN o.receipt IS NULL THEN 1 ELSE 0 END) remaining,
+          MAX(CASE WHEN o.receipt IS NULL AND p.kind = 'conflict' THEN 1 ELSE 0 END) has_conflict,
+          MAX(CASE WHEN o.receipt IS NULL AND p.kind = 'failed' THEN 1 ELSE 0 END) has_failed
+          FROM ap_operation o JOIN ap_visit v ON v.id = o.visit_id
+          LEFT JOIN ap_operation_problem p ON p.op_id = o.op_id
+          GROUP BY o.visit_id, v.closed, v.updated_at ORDER BY MAX(o.sequence) DESC`,
+        );
+        return rows.map((row) => ({
+          visitId: row.visit_id,
+          closed: row.closed === 1,
+          updatedAt: row.updated_at,
+          remaining: row.remaining,
+          state: row.has_conflict
+            ? 'conflict'
+            : row.has_failed
+              ? 'failed'
+              : row.remaining
+                ? 'pending'
+                : 'sent',
+        }));
+      }),
+    recordDeliveryProblem: (opId, kind) =>
+      serial(async () => {
+        await database.run(
+          `INSERT INTO ap_operation_problem(op_id, kind)
+         SELECT op_id, ? FROM ap_operation WHERE op_id = ? AND receipt IS NULL
+         ON CONFLICT(op_id) DO UPDATE SET kind = excluded.kind WHERE ap_operation_problem.kind <> 'conflict'`,
+          [kind, opId],
+        );
+      }),
+    readModuleBundle: (siteId) =>
+      serial(
+        async () =>
+          (
+            await database.first<{ body: string }>(
+              'SELECT body FROM ap_module_copy WHERE site_id = ?',
+              [siteId],
+            )
+          )?.body ?? null,
+      ),
+    replaceModuleBundle: (siteId, body) =>
+      serial(async () => {
+        await database.run(
+          'INSERT INTO ap_module_copy(site_id, body) VALUES(?, ?) ON CONFLICT(site_id) DO UPDATE SET body = excluded.body',
+          [siteId, body],
+        );
+      }),
     nextOperation: () =>
       serial(async () => {
         let operation: VisitOperation | null = null;
         await database.transaction(async () => {
+          // A legacy event cannot use the current visit as its historical snapshot.
+          // Keep the whole affected visit pending without blocking independent visits.
           const row = await database.first<{ body: string; sent: number }>(
-            'SELECT body, sent FROM ap_operation WHERE receipt IS NULL ORDER BY sequence LIMIT 1',
+            requiresSnapshot
+              ? `SELECT body, sent FROM ap_operation WHERE receipt IS NULL
+                 AND visit_id NOT IN (
+                   SELECT visit_id FROM ap_operation WHERE receipt IS NULL
+                   AND protected_request IS NULL AND json_extract(body, '$.snapshot') IS NULL
+                 ) ORDER BY sequence LIMIT 1`
+              : 'SELECT body, sent FROM ap_operation WHERE receipt IS NULL ORDER BY sequence LIMIT 1',
           );
           if (!row) return;
           const pending = JSON.parse(row.body) as VisitOperation;

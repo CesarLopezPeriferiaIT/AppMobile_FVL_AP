@@ -1,5 +1,13 @@
 import type { Migration } from '../../offline/infrastructure/migrations';
 
+// HU17–22 and offline builds both shipped a version 4. Keep the partogram
+// schema compatible when an installation switches between the two branches.
+const partogramSchema = [
+  'CREATE TABLE IF NOT EXISTS ap_partogram (visit_id TEXT PRIMARY KEY REFERENCES ap_visit(id), id TEXT UNIQUE NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS ap_partogram_entry (visit_id TEXT NOT NULL REFERENCES ap_partogram(visit_id), id TEXT NOT NULL, revision INTEGER NOT NULL, captured_at_ms INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (visit_id, id, revision))',
+  'CREATE INDEX IF NOT EXISTS ap_partogram_entry_order ON ap_partogram_entry(visit_id, captured_at_ms, id, revision)',
+];
+
 export const visitMigrations: readonly Migration[] = [
   {
     version: 1,
@@ -19,6 +27,22 @@ export const visitMigrations: readonly Migration[] = [
   {
     version: 3,
     name: 'ap-account-owned-partition-imports',
-    statements: ['CREATE TABLE ap_scope_import (source_database TEXT PRIMARY KEY, imported_at TEXT NOT NULL)'],
+    statements: [
+      'CREATE TABLE ap_scope_import (source_database TEXT PRIMARY KEY, imported_at TEXT NOT NULL)',
+    ],
+  },
+  {
+    version: 4,
+    name: 'ap-partogram-and-entry-revisions',
+    statements: partogramSchema,
+  },
+  {
+    version: 5,
+    name: 'ap-reconcile-partogram-and-offline-delivery',
+    statements: [
+      ...partogramSchema,
+      'CREATE TABLE IF NOT EXISTS ap_operation_problem (op_id TEXT PRIMARY KEY REFERENCES ap_operation(op_id), kind TEXT NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS ap_module_copy (site_id TEXT PRIMARY KEY, body TEXT NOT NULL)',
+    ],
   },
 ];

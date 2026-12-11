@@ -6,6 +6,7 @@ import {
   verifyContentBundle,
   verifyRuleSetPackage,
   type RuleSetReference,
+  type VerifiedContentBundle,
 } from './resource-verification';
 import type { ResourceTrustPolicy } from './resource-trust-policy';
 
@@ -232,4 +233,47 @@ export async function loadCurrentResources(
     contentArtifactCount: contents.items.length,
     validUntil,
   };
+}
+
+export async function loadModuleManifest(
+  http: Pick<AxiosInstance, 'get'>,
+  siteId: string,
+  policy: ResourceTrustPolicy,
+  keys: string | undefined,
+  appVersion: string,
+  now: number,
+): Promise<VerifiedContentBundle> {
+  const raw = await readCurrent(
+    http,
+    '/ap/content-bundles/current',
+    'bundleId',
+    'CONTENTS',
+    siteId,
+    now,
+  );
+  return verifyContentBundle(
+    raw,
+    siteId,
+    policy === 'signed' ? parseTrustedResourceKeys(keys) : new Map(),
+    appVersion,
+    now,
+    policy === 'signed',
+  );
+}
+
+export async function loadModuleArtifact(
+  http: Pick<AxiosInstance, 'get'>,
+  siteId: string,
+  item: VerifiedContentBundle['items'][number],
+): Promise<Uint8Array> {
+  const path = `/ap/content-items/${encodeURIComponent(item.contentId)}/versions/${encodeURIComponent(item.version)}`;
+  const { data } = await http
+    .get<unknown>(path, { params: { siteId }, responseType: 'arraybuffer' })
+    .catch((error: unknown) => {
+      throw mapResourceRequestError(error, 'CONTENTS');
+    });
+  await verifyContentArtifact(data, item.digest.value);
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (data instanceof Uint8Array) return data;
+  throw new Error('AP_MODULE_INVALID');
 }

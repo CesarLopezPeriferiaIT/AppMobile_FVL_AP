@@ -151,11 +151,13 @@ export function createRulesAdapter(
         (fields.sangrado_tamizaje === true || fields.prolapso_tamizaje === true);
       const nextScreen = bothEmergenciesNegative
         ? 'P-04'
-        : screen === 'P-22' && fields.prolapso_confirmado === false
-          ? 'P-06'
-          : allowedVisitScreens.includes(destination as ScreenId)
-            ? (destination as ScreenId)
-            : screen;
+        : prolapsePositiveWithoutBleeding
+          ? 'P-22'
+          : screen === 'P-22' && fields.prolapso_confirmado === false
+            ? 'P-22'
+            : allowedVisitScreens.includes(destination as ScreenId)
+              ? (destination as ScreenId)
+              : screen;
       const derivedFields = Object.fromEntries(
         decision.resultados.map((result) => [result.campo, result.valor as Capture[string]]),
       );
@@ -173,6 +175,9 @@ export function createRulesAdapter(
         );
       }
       if (fetalCategoryPending) alerts.push(fetalCategoryMessage);
+      if (screen === 'P-22' && fields.prolapso_confirmado === false) {
+        alerts.push('El regreso tras descartar el prolapso está pendiente de validación.');
+      }
       if (
         prolapsePositiveWithoutBleeding &&
         fields.sangrado_tamizaje !== false &&
@@ -202,7 +207,7 @@ export function createRulesAdapter(
         complete:
           screen === 'P-04' ||
           screen === 'P-09' ||
-          (screen === 'P-22' && nextScreen !== 'P-06') ||
+          (screen === 'P-22' && fields.prolapso_confirmado === true) ||
           (screen === 'P-01' && eligible === false),
         derivedFields: {
           ...derivedFields,

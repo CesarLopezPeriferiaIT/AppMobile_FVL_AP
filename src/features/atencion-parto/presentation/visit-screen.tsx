@@ -20,6 +20,7 @@ import { formDefinitions } from '../infrastructure/rules-adapter';
 import { VisitStepForm } from './visit-step-form';
 import { visitAccessMessage } from './visit-access-message';
 import { formatDateTimeForDisplay } from './date-only';
+import { deliveryLabel } from './offline-screens';
 
 function visitHeading(visit: Visit): string {
   const age =
@@ -42,7 +43,7 @@ export function VisitScreen({
   const scroll = useRef<ScrollViewInstance>(null);
   const [message, setMessage] = useState('Preparando la visita…');
   const [busy, setBusy] = useState(false);
-  const [transferPreparation, setTransferPreparation] = useState(false);
+  const [delivery, setDelivery] = useState<{ id: string; label: string }>();
   const [closureAt, setClosureAt] = useState('');
   const [drafts, setDrafts] = useState<Partial<Record<ScreenId, Capture>>>({});
   const services = useRef<VisitServices | null>(null);
@@ -80,6 +81,31 @@ export function VisitScreen({
       void current?.close();
     };
   }, [open, visitId]);
+
+  const storedVisitId = visit?.revision ? visit.id : undefined;
+  useEffect(() => {
+    const service = services.current;
+    if (!storedVisitId || !service?.delivery) return;
+    let active = true;
+    const refresh = () => {
+      void service
+        .delivery()
+        .then((rows) => {
+          if (!active) return;
+          const row = rows.find((entry) => entry.visitId === storedVisitId);
+          setDelivery(row ? { id: storedVisitId, label: deliveryLabel(row) } : undefined);
+        })
+        .catch(() => {
+          if (active) setDelivery({ id: storedVisitId, label: 'No disponible' });
+        });
+    };
+    refresh();
+    const unsubscribe = service.observeDelivery?.(refresh);
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [storedVisitId]);
 
   function keepDraft(screen: ScreenId, fields: Capture) {
     const draft = Object.fromEntries(
@@ -261,6 +287,12 @@ export function VisitScreen({
           Inicio
         </Button>
       </View>
+      {delivery && delivery.id === storedVisitId ? (
+        <Text accessibilityLiveRegion="polite">Estado de envío: {delivery.label}</Text>
+      ) : null}
+      <Button onPress={() => router.push('/atencion-parto/modulos')} disabled={busy}>
+        Módulos clínicos
+      </Button>
       {visit ? (
         <View style={styles.contextCard}>
           <Text style={styles.contextLabel}>CONTEXTO DE LA ATENCIÓN</Text>
