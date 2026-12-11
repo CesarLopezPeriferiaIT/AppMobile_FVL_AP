@@ -39,7 +39,7 @@ export function ActiveVisitsScreen({
   const [now, setNow] = useState(() => Date.now());
   const [message, setMessage] = useState('Preparando la visita…');
   const [services, setServices] = useState<VisitServices | null>(null);
-  const [syncPending, setSyncPending] = useState<VisitServices['syncPending']>();
+  const syncPending = services?.syncPending;
   const [busyVisit, setBusyVisit] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
 
@@ -51,7 +51,6 @@ export function ActiveVisitsScreen({
 
   useEffect(() => {
     let active = true;
-    setSyncPending(undefined);
     const clock = setInterval(() => setNow(Date.now()), 60_000);
     let current: VisitServices | undefined;
     void open()
@@ -62,7 +61,6 @@ export function ActiveVisitsScreen({
           return;
         }
         setServices(value);
-        setSyncPending(() => value.syncPending);
         await refresh(value);
       })
       .catch((error: unknown) => {
@@ -222,6 +220,12 @@ export function ActiveVisitsScreen({
           Sincronizar pendientes
         </Button>
       )}
+      <Button mode="outlined" onPress={() => router.push('/atencion-parto/envios')}>
+        Estado de envío
+      </Button>
+      <Button mode="outlined" onPress={() => router.push('/atencion-parto/modulos')}>
+        Módulos clínicos
+      </Button>
       <Button onPress={() => router.back()}>Volver</Button>
     </ScrollView>
   );

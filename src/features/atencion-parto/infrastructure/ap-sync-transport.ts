@@ -1,4 +1,4 @@
-import type { AxiosInstance } from 'axios';
+import { isAxiosError, type AxiosInstance } from 'axios';
 import { isNonBlankString, isRecord } from '../../../core/network/api-envelope';
 import { createVisitSync } from '../application/sync-visits';
 import type { VisitOperation, VisitReceipt } from '../domain/sync-contract';
@@ -16,6 +16,7 @@ export const pendingInstitutionalTransport: ApSyncTransport = {
 };
 
 export type VisitSyncBinding = {
+  readonly requiresSnapshot?: boolean;
   // Debe usar credenciales ligadas a la cuenta e instalación que abrieron la base.
   readonly client: Pick<AxiosInstance, 'post'>;
   // Entrega el JSON protegido de U-04 con el perfil aprobado, listo para guardar y enviar.
@@ -25,6 +26,9 @@ export type VisitSyncBinding = {
 type ProtectedSyncDeps = VisitSyncBinding & {
   readonly repository: ReturnType<typeof createVisitRepository>;
   readonly authorized: () => boolean;
+  readonly onDeliveryProblem?: (opId: string, kind: 'failed' | 'conflict') => Promise<void>;
+  readonly isConflicted?: (visitId: string) => Promise<boolean>;
+  readonly onAttempt?: (visitId: string | null) => void;
 };
 
 const maxServerVersion = '9223372036854775807';
@@ -64,20 +68,35 @@ export function createProtectedVisitSync({
   client,
   protectOperation,
   authorized,
+  onDeliveryProblem,
+  isConflicted,
+  onAttempt,
 }: ProtectedSyncDeps) {
   return createVisitSync(
     repository,
     async (operation) => {
-      const body = await repository.prepareRequest(operation.opId, () =>
-        protectOperation(operation),
-      );
-      if (!authorized()) throw new Error('AUTH_REQUIRED');
-      // U-04 calcula la huella con los bytes recibidos. Axios no debe volver a serializarlos.
-      const response = await client.post<unknown>('/ap/sync/operations', body, {
-        headers: { 'Content-Type': 'application/json' },
-        transformRequest: [(data) => data],
-      });
-      return readReceipt(response.data, operation);
+      if (await isConflicted?.(operation.visitId)) throw new Error('AP_SYNC_CONFLICT');
+      onAttempt?.(operation.visitId);
+      try {
+        const body = await repository.prepareRequest(operation.opId, () =>
+          protectOperation(operation),
+        );
+        if (!authorized()) throw new Error('AUTH_REQUIRED');
+        // U-04 calcula la huella con los bytes recibidos. Axios no debe volver a serializarlos.
+        const response = await client.post<unknown>('/ap/sync/operations', body, {
+          headers: { 'Content-Type': 'application/json' },
+          transformRequest: [(data) => data],
+        });
+        return readReceipt(response.data, operation);
+      } catch (error) {
+        if (authorized() && onDeliveryProblem) {
+          const conflict = isAxiosError(error) && error.response?.status === 409;
+          await onDeliveryProblem(operation.opId, conflict ? 'conflict' : 'failed');
+        }
+        throw error;
+      } finally {
+        onAttempt?.(null);
+      }
     },
     authorized,
   );

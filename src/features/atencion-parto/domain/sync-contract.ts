@@ -26,3 +26,11 @@ export interface VisitReceipt {
   readonly receiptId?: string;
   readonly acknowledgedAt?: string;
 }
+
+export interface VisitDelivery {
+  readonly visitId: string;
+  readonly closed: boolean;
+  readonly remaining: number;
+  readonly updatedAt: string;
+  readonly state: 'pending' | 'sent' | 'failed' | 'conflict';
+}

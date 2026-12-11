@@ -1,7 +1,33 @@
+import { secureStorage } from '../../../../src/core/storage/secure-storage';
+import * as publications from '../../../../src/features/atencion-parto/infrastructure/resource-repository';
+import * as permits from '../../../../src/features/atencion-parto/infrastructure/offline-permit';
+import { getResourceTrustPolicy } from '../../../../src/features/atencion-parto/infrastructure/resource-trust-policy';
+import { expoSqliteDriver } from '../../../../src/features/offline/infrastructure/expo-sqlite-driver';
+import {
+  createVisitRepository,
+  importLegacyVisitPartition,
+} from '../../../../src/features/atencion-parto/infrastructure/sqlite-visit-repository';
+import {
+  getVisitServices,
+  createVisitPreparation,
+  openVisitServices as openServices,
+} from '../../../../src/features/atencion-parto/infrastructure/visit-services';
+import { inspectResourceManifest } from '../../../../src/features/atencion-parto/infrastructure/resource-repository';
+import { pendingInstitutionalTransport } from '../../../../src/features/atencion-parto/infrastructure/ap-sync-transport';
+import type { VisitOperation } from '../../../../src/features/atencion-parto/domain/sync-contract';
+import { create } from 'axios';
+jest.mock('expo-network', () => ({
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
 jest.mock('expo-crypto', () => ({
   CryptoDigestAlgorithm: { SHA256: 'SHA256' },
   digestStringAsync: jest.fn(async (_algorithm: string, value: string) =>
-    JSON.parse(value).length === 2 ? 'account-partition' : 'legacy-partition'),
+    value.startsWith('[')
+      ? JSON.parse(value).length === 2
+        ? 'account-partition'
+        : 'legacy-partition'
+      : 'installation-binding',
+  ),
   randomUUID: jest.fn(() => 'uuid'),
 }));
 jest.mock('../../../../src/core/config/environment', () => ({
@@ -30,21 +56,6 @@ jest.mock('../../../../src/features/authentication/infrastructure/auth-services'
 jest.mock('../../../../src/features/authentication/presentation/auth-store', () => ({
   useAuthStore: { getState: () => mockAuth, subscribe: jest.fn() },
 }));
-import { secureStorage } from '../../../../src/core/storage/secure-storage';
-import { expoSqliteDriver } from '../../../../src/features/offline/infrastructure/expo-sqlite-driver';
-import {
-  createVisitRepository,
-  importLegacyVisitPartition,
-} from '../../../../src/features/atencion-parto/infrastructure/sqlite-visit-repository';
-import {
-  getVisitServices,
-  createVisitPreparation,
-  openVisitServices as openServices,
-} from '../../../../src/features/atencion-parto/infrastructure/visit-services';
-import { inspectResourceManifest } from '../../../../src/features/atencion-parto/infrastructure/resource-repository';
-import { pendingInstitutionalTransport } from '../../../../src/features/atencion-parto/infrastructure/ap-sync-transport';
-import type { VisitOperation } from '../../../../src/features/atencion-parto/domain/sync-contract';
-import { create } from 'axios';
 
 let mockAuth = { status: 'authenticated', user: { id: 'user' } };
 const openVisitServices = (
@@ -79,6 +90,9 @@ const db = {
   close: jest.fn(),
 };
 const repository = {
+  delivery: jest.fn(async () => [{ visitId: 'uuid', remaining: 1, state: 'pending' }]),
+  readModuleBundle: jest.fn<Promise<string | null>, [string]>(),
+  replaceModuleBundle: jest.fn(),
   list: jest.fn(async () => []),
   get: jest.fn(async () => null),
   save: jest.fn(),
@@ -129,12 +143,17 @@ it('preserves an existing partition when its key is unavailable and closes on ci
 });
 
 it('imports an existing site partition into the account partition and leaves its source intact', async () => {
-  jest.mocked(expoSqliteDriver.exists).mockImplementation(async (name) => name === 'ap-legacy-partition.db');
+  jest
+    .mocked(expoSqliteDriver.exists)
+    .mockImplementation(async (name) => name === 'ap-legacy-partition.db');
   const services = await openVisitServices(context, resources);
   expect(expoSqliteDriver.open).toHaveBeenNthCalledWith(1, 'ap-account-partition.db');
   expect(expoSqliteDriver.open).toHaveBeenNthCalledWith(2, 'ap-legacy-partition.db');
   expect(importLegacyVisitPartition).toHaveBeenCalledWith(
-    db, db, 'ap-legacy-partition.db', expect.any(String),
+    db,
+    db,
+    'ap-legacy-partition.db',
+    expect.any(String),
   );
   expect(db.close).toHaveBeenCalledTimes(1);
   await services.close();
@@ -154,17 +173,31 @@ it('requires matching identity and verified publication, not a capability grant'
   };
   mockSession.mockResolvedValueOnce({ kind: 'authorized', context });
   mockGet
-    .mockResolvedValueOnce({ data: { error: false, code: 'OK', data: { ...metadata, ruleSetId: 'rules' } } })
-    .mockResolvedValueOnce({ data: { error: false, code: 'OK', data: { ...metadata, bundleId: 'contents' } } });
+    .mockResolvedValueOnce({
+      data: { error: false, code: 'OK', data: { ...metadata, ruleSetId: 'rules' } },
+    })
+    .mockResolvedValueOnce({
+      data: { error: false, code: 'OK', data: { ...metadata, bundleId: 'contents' } },
+    });
   await expect(getVisitServices()).rejects.toThrow('AP_RESOURCE_TRUST_UNAVAILABLE');
-  expect(mockGet).toHaveBeenNthCalledWith(1, '/ap/rule-sets/current', { params: { siteId: 'site' } });
-  expect(mockGet).toHaveBeenNthCalledWith(2, '/ap/content-bundles/current', { params: { siteId: 'site' } });
+  expect(mockGet).toHaveBeenNthCalledWith(1, '/ap/rule-sets/current', {
+    params: { siteId: 'site' },
+  });
+  expect(mockGet).toHaveBeenNthCalledWith(2, '/ap/content-bundles/current', {
+    params: { siteId: 'site' },
+  });
   expect(expoSqliteDriver.open).not.toHaveBeenCalled();
 });
 
 it('opens only for a verified resource bound to the active scope and still valid', async () => {
-  const verified = { siteId: 'site', scopeHash: 'scope', validUntil: Date.now() + 60_000, evaluator: resources };
-  const loadVerifiedResources = jest.fn()
+  const verified = {
+    siteId: 'site',
+    scopeHash: 'scope',
+    validUntil: Date.now() + 60_000,
+    evaluator: resources,
+  };
+  const loadVerifiedResources = jest
+    .fn()
     .mockResolvedValueOnce({ ...verified, scopeHash: 'other' })
     .mockResolvedValueOnce({ ...verified, validUntil: 0 })
     .mockResolvedValueOnce(verified);
@@ -196,19 +229,25 @@ it('validates manifest shape and keeps the unconfigured sync transport unavailab
 });
 
 it('revalidates the original online scope before processing the protected queue', async () => {
-  const loadApSession = jest.fn()
+  const loadApSession = jest
+    .fn()
     .mockResolvedValueOnce({ kind: 'authorized', context })
     .mockResolvedValueOnce({ kind: 'scope-changed', context: { ...context, scopeHash: 'other' } })
     .mockResolvedValueOnce({ kind: 'authorized', context });
   const prepare = createVisitPreparation({
     auth: () => ({ loadApSession }),
     loadVerifiedResources: async () => ({
-      siteId: 'site', scopeHash: 'scope', validUntil: Date.now() + 60_000, evaluator: resources,
+      siteId: 'site',
+      scopeHash: 'scope',
+      validUntil: Date.now() + 60_000,
+      evaluator: resources,
     }),
     currentSubject: () => 'user',
     bindSync: async () => ({
       client: create(),
-      protectOperation: async () => { throw new Error('Expected an empty queue'); },
+      protectOperation: async () => {
+        throw new Error('Expected an empty queue');
+      },
       isScopeCurrent: () => true,
     }),
   });
@@ -226,12 +265,16 @@ it('uses a verified local permit only on unavailability and rejects it once expi
   const permit = {
     context,
     resources: {
-      siteId: 'site', scopeHash: 'scope', validUntil: Date.now() + 60_000, evaluator: resources,
+      siteId: 'site',
+      scopeHash: 'scope',
+      validUntil: Date.now() + 60_000,
+      evaluator: resources,
     },
     permitValidUntil: Date.now() + 30_000,
     isScopeCurrent: () => true,
   };
-  const loadOfflineAccess = jest.fn()
+  const loadOfflineAccess = jest
+    .fn()
     .mockResolvedValueOnce({ ...permit, permitValidUntil: Date.now() - 1 })
     .mockResolvedValueOnce(permit);
   const prepare = createVisitPreparation({
@@ -249,4 +292,149 @@ it('uses a verified local permit only on unavailability and rejects it once expi
   loadApSession.mockResolvedValueOnce({ kind: 'installation-revoked' });
   await expect(prepare()).rejects.toThrow('AP_INSTALLATION_REVOKED');
   expect(loadOfflineAccess).toHaveBeenCalledTimes(2);
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  delete process.env.EXPO_PUBLIC_AP_RESOURCE_TRUST_POLICY;
+  delete process.env.EXPO_PUBLIC_AP_OFFLINE_SIGNING_KEY_ID;
+  delete process.env.EXPO_PUBLIC_AP_OFFLINE_PUBLIC_KEY_HEX;
+});
+
+it('reads the active copy without another download and invalidates it after explicit denial', async () => {
+  process.env.EXPO_PUBLIC_AP_RESOURCE_TRUST_POLICY = 'pending';
+  const service = await openVisitServices(context, resources);
+  let stored: string | null = null;
+  repository.readModuleBundle.mockImplementation(async () => stored);
+  repository.replaceModuleBundle.mockImplementation(async (_site, body) => {
+    stored = body;
+  });
+  mockSession.mockResolvedValue({ kind: 'authorized', context });
+  const manifest = jest.spyOn(publications, 'loadModuleManifest').mockResolvedValue({
+    siteId: 'site',
+    bundleId: 'b',
+    version: '1',
+    validFrom: '2020-01-01',
+    validUntil: '2099-01-01',
+    items: [
+      {
+        contentId: 'index',
+        version: '1',
+        mediaType: 'application/json',
+        digest: { algorithm: 'sha-256', value: '0'.repeat(64) },
+      },
+    ],
+  });
+  const artifact = jest.spyOn(publications, 'loadModuleArtifact').mockResolvedValue(
+    Uint8Array.from(
+      Buffer.from(
+        JSON.stringify({
+          resourceType: 'ap-offline-module',
+          schemaVersion: '1.0',
+          title: 'Prueba',
+          blocks: [{ kind: 'text', text: 'Contenido' }],
+        }),
+      ),
+    ),
+  );
+  expect(await service.offlineModules()).toBeNull();
+  const [one, two] = await Promise.all([service.downloadModules(), service.downloadModules()]);
+  expect(one).toEqual(two);
+  expect(await service.offlineModules()).toEqual(one);
+  expect(artifact).toHaveBeenCalledTimes(1);
+  mockSession.mockResolvedValueOnce({ kind: 'unavailable' });
+  await expect(service.downloadModules()).rejects.toThrow('AP_SESSION_UNAVAILABLE');
+  manifest.mockRejectedValueOnce(new Error('AP_CONTENTS_UNAVAILABLE'));
+  await expect(service.downloadModules()).rejects.toThrow('AP_CONTENTS_UNAVAILABLE');
+  expect(await service.offlineModules()).toEqual(one);
+  manifest.mockRejectedValueOnce(new Error('AP_ACCESS_DENIED'));
+  await expect(service.downloadModules()).rejects.toThrow('AP_ACCESS_DENIED');
+  expect(await service.offlineModules()).toBeNull();
+  for (const field of ['subject', 'siteId', 'scopeHash']) {
+    mockSession.mockResolvedValueOnce({
+      kind: 'authorized',
+      context: { ...context, [field]: 'other' },
+    });
+    await expect(service.downloadModules()).rejects.toThrow('AP_REAUTH_REQUIRED');
+  }
+  await service.close();
+});
+
+it('keeps observers and retries scoped and deduplicates concurrent manual sync', async () => {
+  const revalidate = jest.fn(async () => undefined);
+  const isScopeCurrent = jest.fn(() => true);
+  const service = await openServices(context, resources, () => context.subject, {
+    client: create(),
+    protectOperation: jest.fn(),
+    revalidate,
+    isScopeCurrent,
+  });
+  const listener = jest.fn();
+  const unsubscribe = service.observeDelivery(listener);
+  await Promise.all([service.syncPending!(), service.syncPending!()]);
+  expect(revalidate).toHaveBeenCalledTimes(1);
+  expect(listener).toHaveBeenCalled();
+  await expect(service.delivery()).resolves.toMatchObject([{ inProgress: false, remaining: 1 }]);
+  unsubscribe();
+  listener.mockClear();
+  isScopeCurrent.mockReturnValue(false);
+  await expect(service.syncPending!()).rejects.toThrow('AP_REAUTH_REQUIRED');
+  expect(listener).not.toHaveBeenCalled();
+  await service.close();
+});
+
+it('uses an active verified permit on network loss and rejects expiry and reauthentication', async () => {
+  process.env.EXPO_PUBLIC_AP_OFFLINE_SIGNING_KEY_ID = 'test';
+  process.env.EXPO_PUBLIC_AP_OFFLINE_PUBLIC_KEY_HEX = '0'.repeat(64);
+  const active = {
+    ...context,
+    offlinePermit: {
+      keyId: 'test',
+      signature: '0'.repeat(128),
+      issuedAt: Date.now(),
+      expiresAt: Date.now() + 60000,
+    },
+  };
+  mockSession.mockResolvedValue({ kind: 'authorized', context: active });
+  jest.spyOn(publications, 'loadCurrentResources').mockResolvedValue({
+    ruleSetId: 'rules',
+    ruleSetVersion: 'AP-base-1.3.0',
+    contentBundleId: 'test',
+    contentVersion: '1',
+    contentArtifactCount: 1,
+    validUntil: Date.now() + 60000,
+  });
+  let valid = true;
+  jest
+    .spyOn(permits, 'verifyOfflinePermit')
+    .mockResolvedValueOnce(null)
+    .mockResolvedValue(() => valid);
+  await expect(getVisitServices()).rejects.toThrow('AP_OFFLINE_PERMIT_INVALID');
+  const online = await getVisitServices();
+  expect(online.create().subject).toBe('user');
+  await online.close();
+  mockSession.mockResolvedValue({ kind: 'unavailable' });
+  const offline = await getVisitServices();
+  expect(offline.create().subject).toBe('user');
+  valid = false;
+  expect(() => offline.create()).toThrow('AUTH_REQUIRED');
+  await offline.close();
+  await expect(getVisitServices()).rejects.toThrow('AP_REAUTH_REQUIRED');
+  for (const [kind, code] of [
+    ['forbidden', 'AP_ACCESS_DENIED'],
+    ['reauth-required', 'AP_REAUTH_REQUIRED'],
+  ] as const) {
+    mockSession.mockResolvedValueOnce({ kind });
+    await expect(getVisitServices()).rejects.toThrow(code);
+  }
+  await expect(getVisitServices()).rejects.toThrow('AP_REAUTH_REQUIRED');
+});
+
+it('accepts only the documented resource policies', () => {
+  for (const value of ['', 'signed', 'pending']) {
+    process.env.EXPO_PUBLIC_AP_RESOURCE_TRUST_POLICY = value;
+    expect(getResourceTrustPolicy()).toBe(value || 'signed');
+  }
+  process.env.EXPO_PUBLIC_AP_RESOURCE_TRUST_POLICY = 'invalid';
+  expect(getResourceTrustPolicy).toThrow('AP_RESOURCE_TRUST_POLICY_INVALID');
 });
