@@ -1,8 +1,11 @@
+import { prepareOfflineModules } from '../../../../src/features/atencion-parto/application/sync-offline-modules';
+import { usableModuleBundle } from '../../../../src/features/atencion-parto/domain/offline-module';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { create } from 'axios';
+import { runMigrations } from '../../../../src/features/offline/infrastructure/migrations';
 import type {
   SqlDatabase,
   SqlValue,
@@ -78,6 +81,56 @@ const setup = (path = ':memory:', initialize = true) => {
   return { database, run, repository: createVisitRepository(database) };
 };
 
+it.each(['partogram', 'offline'])(
+  'upgrades a %s v4 installation without losing pending visits',
+  async (variant) => {
+    const { database, repository } = setup(':memory:', false);
+    try {
+      const previous =
+        variant === 'partogram'
+          ? visitMigrations[3]!
+          : {
+              version: 4,
+              name: 'ap-offline-delivery-status-and-module-cache',
+              statements: [
+                'CREATE TABLE ap_operation_problem (op_id TEXT PRIMARY KEY REFERENCES ap_operation(op_id), kind TEXT NOT NULL)',
+                'CREATE TABLE ap_module_copy (site_id TEXT PRIMARY KEY, body TEXT NOT NULL)',
+              ],
+            };
+      await runMigrations(database, [...visitMigrations.slice(0, 3), previous], Date.now);
+      await saveVisitStep(
+        repository,
+        { ruleSetId: 'rules', evaluate: () => evaluation },
+        visit,
+        { eg_semanas: 38 },
+        () => 'op',
+        () => visit.openedAt,
+      );
+      if (variant === 'partogram') {
+        await database.exec("INSERT INTO ap_partogram VALUES ('visit','p')");
+        await expect(repository.delivery()).rejects.toThrow('no such table: ap_operation_problem');
+      } else {
+        await repository.recordDeliveryProblem('op', 'failed');
+        await repository.replaceModuleBundle('site', 'cached');
+      }
+      expect(await runMigrations(database, visitMigrations, Date.now)).toEqual([5]);
+      expect(await runMigrations(database, visitMigrations, Date.now)).toEqual([]);
+      expect(await repository.delivery()).toMatchObject([
+        { visitId: 'visit', remaining: 1, state: variant === 'partogram' ? 'pending' : 'failed' },
+      ]);
+      expect(await repository.readModuleBundle('site')).toBe(
+        variant === 'partogram' ? null : 'cached',
+      );
+      expect(await database.all('SELECT id FROM ap_partogram')).toEqual(
+        variant === 'partogram' ? [{ id: 'p' }] : [],
+      );
+      expect(await repository.nextOperation()).toMatchObject({ opId: 'op', visitId: 'visit' });
+    } finally {
+      await repository.close();
+    }
+  },
+);
+
 it('recovers capture and original operation from the database after reopening the repository', async () => {
   const { repository, database } = setup();
   await saveVisitStep(
@@ -94,6 +147,31 @@ it('recovers capture and original operation from the database after reopening th
   expect(await reopened.nextOperation()).toMatchObject({ opId: 'op', baseVersion: null });
   expect(await reopened.nextOperation()).toMatchObject({ opId: 'op', baseVersion: null });
   await reopened.close();
+});
+
+it('preserves legacy events without using a later snapshot and delivers independent visits', async () => {
+  const { database } = setup();
+  for (const migration of visitMigrations.slice(1))
+    for (const sql of migration.statements) await database.exec(sql);
+  const repository = createVisitRepository(database, true);
+  for (const id of ['old', 'new']) {
+    await saveVisitStep(
+      repository,
+      { ruleSetId: 'rules', evaluate: () => evaluation },
+      { ...visit, id },
+      { eg_semanas: 38 },
+      () => id,
+      () => visit.openedAt,
+    );
+  }
+  await database.exec(
+    "UPDATE ap_operation SET body=json_remove(body,'$.snapshot') WHERE visit_id='old'",
+  );
+  expect(await repository.nextOperation()).toMatchObject({ opId: 'new', snapshot: { id: 'new' } });
+  expect(await repository.delivery()).toContainEqual(
+    expect.objectContaining({ visitId: 'old', remaining: 1, state: 'pending' }),
+  );
+  await repository.close();
 });
 
 it('imports legacy site data and the durable outbox once without deleting its source', async () => {
@@ -131,8 +209,18 @@ it('imports legacy site data and the durable outbox once without deleting its so
     () => '2026-12-03T14:00:00Z',
   );
 
-  await importLegacyVisitPartition(source.database, destination.database, 'ap-legacy-site.db', '2026-12-04T12:00:00Z');
-  await importLegacyVisitPartition(source.database, destination.database, 'ap-legacy-site.db', '2026-12-04T12:01:00Z');
+  await importLegacyVisitPartition(
+    source.database,
+    destination.database,
+    'ap-legacy-site.db',
+    '2026-12-04T12:00:00Z',
+  );
+  await importLegacyVisitPartition(
+    source.database,
+    destination.database,
+    'ap-legacy-site.db',
+    '2026-12-04T12:01:00Z',
+  );
 
   expect(await destination.repository.get(visit.id)).toMatchObject({
     subject: 'user',
@@ -140,12 +228,18 @@ it('imports legacy site data and the durable outbox once without deleting its so
     revision: 2,
   });
   expect(await destination.repository.nextOperation()).toMatchObject({ opId: 'op-pending' });
-  expect(await destination.database.first<{ protected_request: string }>(
-    'SELECT protected_request FROM ap_operation WHERE op_id = ?', ['op-acknowledged'],
-  )).toEqual({ protected_request: 'protected-request' });
-  expect(await destination.database.first<{ source_database: string }>(
-    'SELECT source_database FROM ap_scope_import WHERE source_database = ?', ['ap-legacy-site.db'],
-  )).toEqual({ source_database: 'ap-legacy-site.db' });
+  expect(
+    await destination.database.first<{ protected_request: string }>(
+      'SELECT protected_request FROM ap_operation WHERE op_id = ?',
+      ['op-acknowledged'],
+    ),
+  ).toEqual({ protected_request: 'protected-request' });
+  expect(
+    await destination.database.first<{ source_database: string }>(
+      'SELECT source_database FROM ap_scope_import WHERE source_database = ?',
+      ['ap-legacy-site.db'],
+    ),
+  ).toEqual({ source_database: 'ap-legacy-site.db' });
   expect(await source.repository.get(visit.id)).toMatchObject({ subject: 'user', siteId: 'site' });
   await source.repository.close();
   await destination.repository.close();
@@ -391,4 +485,145 @@ it('uses the acknowledged version for the next capture even if the form holds an
   );
   expect(await repository.nextOperation()).toMatchObject({ opId: 'op2', baseVersion: 'v1' });
   await repository.close();
+});
+
+it('keeps closed visits with unsent operations and records the durable acknowledgement', async () => {
+  const { repository, database } = setup();
+  try {
+    for (const migration of visitMigrations.slice(1))
+      for (const sql of migration.statements) await database.exec(sql);
+    await repository.save(
+      { ...visit, revision: 1, closed: true },
+      {
+        schemaVersion: 1,
+        opId: 'close',
+        visitId: visit.id,
+        baseVersion: null,
+        type: 'CREATE_VISIT',
+        payload: {
+          episodeId: visit.episodeId,
+          openedAt: visit.openedAt,
+          screenId: visit.screen,
+          ruleSetId: visit.ruleSetId,
+          fields: {},
+        },
+      },
+      0,
+    );
+    expect(await repository.list()).toEqual([]);
+    expect(await repository.delivery()).toMatchObject([
+      { state: 'pending', closed: true, remaining: 1 },
+    ]);
+    await repository.recordDeliveryProblem('close', 'failed');
+    expect(await repository.delivery()).toMatchObject([{ state: 'failed', remaining: 1 }]);
+    expect((await repository.nextOperation())?.snapshot?.closed).toBe(true);
+    await repository.applyReceipt({
+      opId: 'close',
+      visitId: visit.id,
+      state: 'APLICADA',
+      resultVersion: '1',
+    });
+    expect(await repository.delivery()).toMatchObject([
+      { state: 'sent', closed: true, remaining: 0 },
+    ]);
+  } finally {
+    await repository.close();
+  }
+});
+
+it('recovers a verified module after reopening SQLite and protects the prior copy against interrupted updates', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ap-offline-modules-test-'));
+  const path = join(dir, 'db.sqlite');
+  let connection = setup(path);
+  const now = Date.parse('2026-12-03T12:00:00Z');
+  const item = { contentId: 'admission', version: '1', mediaType: 'application/json' };
+  const manifest = { items: [item], version: '1', validUntil: '2026-12-04T00:00:00Z' };
+  const content = Uint8Array.from(
+    Buffer.from(
+      JSON.stringify({
+        schemaVersion: '1.0',
+        resourceType: 'ap-offline-module',
+        title: 'Admisión',
+        blocks: [{ kind: 'text', text: 'Módulo de prueba' }],
+      }),
+    ),
+  );
+  try {
+    for (const migration of visitMigrations.slice(1))
+      for (const sql of migration.statements) await connection.database.exec(sql);
+    const bundle = await prepareOfflineModules(
+      manifest,
+      async () => content,
+      'scope',
+      'policy',
+      () => now,
+    );
+    await connection.repository.replaceModuleBundle('site', JSON.stringify(bundle));
+    await expect(
+      prepareOfflineModules(
+        { ...manifest, version: '2' },
+        async () => {
+          throw new Error('INTERRUPTED');
+        },
+        'scope',
+        'policy',
+        () => now,
+      ),
+    ).rejects.toThrow('INTERRUPTED');
+    await connection.repository.close();
+    connection = setup(path, false);
+    const stored = await connection.repository.readModuleBundle('site');
+    expect(usableModuleBundle(stored, 'scope', 'policy', now)?.modules[0]?.title).toBe('Admisión');
+    expect(usableModuleBundle(stored, 'other', 'policy', now)).toBeNull();
+    expect(usableModuleBundle(stored, 'scope', 'other', now)).toBeNull();
+    expect(usableModuleBundle(stored, 'scope', 'policy', bundle.validUntil)).toBeNull();
+    expect(await connection.repository.readModuleBundle('other-site')).toBeNull();
+  } finally {
+    await connection.repository.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('preserves the prepared body and stops automatic resends when a version conflict is recorded', async () => {
+  const { repository, database } = setup();
+  try {
+    for (const migration of visitMigrations.slice(1))
+      for (const sql of migration.statements) await database.exec(sql);
+    await saveVisitStep(
+      repository,
+      { ruleSetId: 'rules', evaluate: () => evaluation },
+      visit,
+      { eg_semanas: 38 },
+      () => 'conflict-op',
+      () => '2026-12-03T13:00:00Z',
+    );
+    const client = create({
+      adapter: async () => {
+        throw Object.assign(new Error('Conflict'), {
+          isAxiosError: true,
+          response: { status: 409 },
+        });
+      },
+    });
+    const protectOperation = jest.fn(async () => 'protected-payload');
+    const submit = createProtectedVisitSync({
+      repository,
+      client,
+      protectOperation,
+      authorized: () => true,
+      onDeliveryProblem: repository.recordDeliveryProblem,
+      isConflicted: async (id) =>
+        (await repository.delivery()).some((row) => row.visitId === id && row.state === 'conflict'),
+    });
+    await expect(submit()).rejects.toThrow('Conflict');
+    await expect(submit()).rejects.toThrow('AP_SYNC_CONFLICT');
+    expect(protectOperation).toHaveBeenCalledTimes(1);
+    expect(await repository.delivery()).toMatchObject([{ state: 'conflict', remaining: 1 }]);
+    expect(await repository.nextOperation()).toMatchObject({
+      opId: 'conflict-op',
+      payload: { fields: { eg_semanas: 38 } },
+    });
+  } finally {
+    await repository.close();
+  }
 });

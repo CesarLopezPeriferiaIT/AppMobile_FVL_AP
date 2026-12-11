@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { createRulesAdapter } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
@@ -264,4 +264,41 @@ it('reevaluates eligibility instead of returning to the old cursor when a correc
   await screen.findByTestId('ap-no-eligible-understood');
   expect(screen.queryByTestId('ap-tas-input')).toBeNull();
   expect(owner.save.mock.calls[0][2]).toBe('P-01');
+});
+
+it('returns to Inicio without saving or closing an active visit', async () => {
+  const owner = build();
+  await render(<VisitScreen open={owner.open} />);
+  await screen.findByTestId('ap-temperatura-input');
+  await fireEvent.press(screen.getByTestId('ap-go-home'));
+  expect(router.replace).toHaveBeenCalledWith('/dashboard');
+  expect(owner.save).not.toHaveBeenCalled();
+  expect(owner.visit.closed).toBe(false);
+});
+
+it('allows cancellation before discarding unsaved changes on exit to Inicio', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  try {
+    const owner = build();
+    await render(<VisitScreen open={owner.open} />);
+    await screen.findByTestId('ap-temperatura-input');
+    await fireEvent.changeText(screen.getByTestId('ap-temperatura-input'), '37,9');
+    await fireEvent.press(screen.getByTestId('ap-go-home'));
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith(
+      '¿Volver al inicio?',
+      expect.stringContaining('cambios sin guardar'),
+      expect.any(Array),
+    );
+    const buttons = alert.mock.calls.at(-1)?.[2];
+    expect(buttons?.[0]?.style).toBe('cancel');
+    expect(screen.getByTestId('ap-temperatura-input').props.value).toBe('37,9');
+    await act(async () => {
+      buttons?.[1]?.onPress?.();
+    });
+    expect(router.replace).toHaveBeenCalledWith('/dashboard');
+    expect(owner.save).not.toHaveBeenCalled();
+  } finally {
+    alert.mockRestore();
+  }
 });

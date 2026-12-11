@@ -1,0 +1,256 @@
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import type { AxiosInstance } from 'axios';
+import {
+  canonicalJson,
+  parseTrustedResourceKeys,
+  verifyContentArtifact,
+  verifyContentBundle,
+  verifyRuleSetPackage,
+} from '../../../../src/features/atencion-parto/infrastructure/resource-verification';
+import {
+  loadCurrentResources,
+  loadModuleArtifact,
+  loadModuleManifest,
+  inspectResourceManifest,
+} from '../../../../src/features/atencion-parto/infrastructure/resource-repository';
+
+jest.mock('expo-crypto', () => {
+  const crypto = jest.requireActual<typeof import('node:crypto')>('node:crypto');
+  return {
+    CryptoDigestAlgorithm: { SHA256: 'sha256' },
+    CryptoEncoding: { HEX: 'hex' },
+    digestStringAsync: async (_: string, text: string) =>
+      crypto.createHash('sha256').update(text).digest('hex'),
+    digest: async (_: string, bytes: ArrayBuffer) =>
+      Uint8Array.from(crypto.createHash('sha256').update(new Uint8Array(bytes)).digest()).buffer,
+  };
+});
+
+const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+const keyJson = JSON.stringify({
+  test: publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex'),
+});
+const keys = parseTrustedResourceKeys(keyJson);
+const now = Date.parse('2026-12-10T12:00:00Z');
+const base = {
+  schemaVersion: '1.0',
+  siteId: 's',
+  version: '1',
+  publishedAt: '2026-12-01',
+  validFrom: '2026-12-03',
+  validUntil: '2027-01-01',
+  minimumAppVersion: '1.0.0',
+};
+const hash = (bytes: string | Uint8Array) => ({
+  algorithm: 'sha-256' as const,
+  value: createHash('sha256').update(bytes).digest('hex'),
+});
+const payload = { version: 'AP-base-1.3.0', enabled: true, extra: null, fields: [2, 'a'] };
+const rules = {
+  ...base,
+  resourceType: 'clinical-rule-set',
+  ruleSetId: 'rules',
+  evaluatorCompatibility: {
+    engineId: 'motor_reglas_ap',
+    minimumVersion: '1.2.0',
+    maximumVersion: '1.3.0',
+  },
+  payload,
+  digest: hash(canonicalJson(payload)),
+};
+function signedRules(
+  manifest = rules,
+  header: unknown = { alg: 'EdDSA', kid: 'test', typ: 'JWS' },
+) {
+  const message = [header, manifest]
+    .map((v) => Buffer.from(canonicalJson(v)).toString('base64url'))
+    .join('.');
+  const proof = sign(null, Buffer.from(message), privateKey).toString('base64url');
+  return {
+    ...manifest,
+    signature: { profile: 'jcs-jws', keyId: 'test', compactJws: message + '.' + proof },
+  };
+}
+const bytes = Uint8Array.of(1, 2, 3);
+const item = {
+  contentId: 'module',
+  version: '1',
+  mediaType: 'application/json',
+  digest: hash(bytes),
+};
+const items = [item];
+const contents = { ...base, bundleId: 'b', items, digest: hash(canonicalJson(items)) };
+const signedContents = {
+  ...contents,
+  signature: {
+    profile: 'jcs-ed25519',
+    keyId: 'test',
+    value: sign(null, Buffer.from(canonicalJson(contents)), privateKey).toString('base64'),
+  },
+};
+const pack = signedRules();
+const verifyRules = (value: unknown, reference = rules, engine = payload.version, trust = keys) =>
+  verifyRuleSetPackage(value, reference, 's', trust, payload, engine, '1.0.0', now);
+const verifyBundle = (value: unknown, trust = keys) =>
+  verifyContentBundle(value, 's', trust, '1.0.0', now);
+function http(...responses: unknown[]) {
+  const get = jest.fn(async () => {
+    const data = responses.shift();
+    if (data instanceof Error) throw data;
+    return {
+      data:
+        data instanceof Uint8Array || data instanceof ArrayBuffer
+          ? data
+          : { error: false, code: 'OK', data },
+    };
+  });
+  return { get } as unknown as Pick<AxiosInstance, 'get'>;
+}
+it.each(['signed', 'pending'] as const)(
+  'verifies artifacts via the %s repository policy',
+  async (policy) => {
+    const client = http(rules, signedContents, ...(policy === 'signed' ? [pack] : []), bytes);
+    await expect(
+      loadCurrentResources(client, 's', policy, keyJson, payload, payload.version, '1.0.0', now),
+    ).resolves.toMatchObject({ ruleSetId: 'rules', contentArtifactCount: 1 });
+    await expect(
+      loadModuleManifest(http(signedContents), 's', policy, keyJson, '1.0.0', now),
+    ).resolves.toMatchObject({ bundleId: 'b' });
+    for (const source of [bytes, bytes.buffer])
+      await expect(loadModuleArtifact(http(source), 's', item)).resolves.toEqual(bytes);
+  },
+);
+it('checks discovery and rejects incomplete or interrupted downloads', async () => {
+  await expect(inspectResourceManifest(http(rules))).resolves.toBe('rules');
+  await expect(inspectResourceManifest(http(null))).rejects.toThrow('INVALID_RESOURCE_MANIFEST');
+  for (const response of [null, new Error('network')])
+    await expect(
+      loadCurrentResources(
+        http(rules, contents, response),
+        's',
+        'signed',
+        keyJson,
+        payload,
+        payload.version,
+        '1.0.0',
+        now,
+      ),
+    ).rejects.toThrow(/AP_RULES/);
+  await expect(loadModuleArtifact(http(new Error('network')), 's', item)).rejects.toThrow(
+    'AP_CONTENTS_UNAVAILABLE',
+  );
+  await expect(verifyContentArtifact({}, item.digest.value)).rejects.toThrow('AP_CONTENTS_INVALID');
+  await expect(verifyContentArtifact(Uint8Array.of(3), item.digest.value)).rejects.toThrow(
+    'AP_RESOURCE_INTEGRITY_INVALID',
+  );
+});
+it.each([undefined, '', 'null', '{}', '{"!":1}', '{"id":true}', '{"id":"abc"}'])(
+  'rejects malformed trust map %#',
+  (value) => {
+    expect(() => parseTrustedResourceKeys(value)).toThrow('AP_RESOURCE_TRUST_UNAVAILABLE');
+  },
+);
+it.each([undefined, Infinity, NaN])('rejects non-JSON values %#', (v) =>
+  expect(() => canonicalJson(v)).toThrow('AP_RESOURCE_INVALID'),
+);
+it('requires a valid field set for each signed document', async () => {
+  for (const key of Object.keys(pack))
+    await expect(verifyRules({ ...pack, [key]: null })).rejects.toThrow();
+  for (const key of Object.keys(signedContents))
+    await expect(verifyBundle({ ...signedContents, [key]: null })).rejects.toThrow();
+  for (const key of Object.keys(item))
+    await expect(
+      verifyBundle({ ...signedContents, items: [{ ...item, [key]: null }] }),
+    ).rejects.toThrow();
+});
+it('verifies every part of the reference, the evaluator and the installed payload', async () => {
+  for (const key of ['siteId', 'ruleSetId', 'version', 'validFrom', 'validUntil'])
+    await expect(verifyRules(pack, { ...rules, [key]: 'other' })).rejects.toThrow(
+      'AP_RULES_INVALID',
+    );
+  for (const key of Object.keys(rules.evaluatorCompatibility))
+    await expect(
+      verifyRules(pack, {
+        ...rules,
+        evaluatorCompatibility: { ...rules.evaluatorCompatibility, [key]: 'other' },
+      }),
+    ).rejects.toThrow('AP_RULES_INVALID');
+  for (const version of ['unknown', '1.1.0', '1.4.0'])
+    await expect(verifyRules(pack, rules, version)).rejects.toThrow(
+      'AP_RESOURCE_VERSION_INCOMPATIBLE',
+    );
+  for (const change of [
+    { engineId: 'other' },
+    { minimumVersion: '2.0.0' },
+    { maximumVersion: '1.2.1' },
+  ]) {
+    const manifest = {
+      ...rules,
+      evaluatorCompatibility: { ...rules.evaluatorCompatibility, ...change },
+    };
+    await expect(verifyRules(signedRules(manifest), manifest)).rejects.toThrow(
+      'AP_RESOURCE_VERSION_INCOMPATIBLE',
+    );
+  }
+  await expect(verifyRules({ ...pack, payload: { ...payload, enabled: false } })).rejects.toThrow(
+    'AP_RESOURCE_VERSION_INCOMPATIBLE',
+  );
+  const expired = { ...rules, validUntil: '2026-12-04' };
+  await expect(verifyRules(signedRules(expired), expired)).rejects.toThrow(
+    'AP_RESOURCE_OUTSIDE_VALIDITY',
+  );
+  await expect(verifyRules(signedRules({ ...rules, digest: hash('wrong') }))).rejects.toThrow(
+    'AP_RESOURCE_INTEGRITY_INVALID',
+  );
+});
+it('rejects incompatible, duplicated, expired and damaged manifest entries', async () => {
+  for (const change of [
+    { siteId: 'other' },
+    { publishedAt: 'invalid' },
+    { validUntil: '2020-01-01' },
+    { items: [item, item] },
+    { items: [{ ...item, digest: hash('other') }] },
+    { digest: { algorithm: 'md5', value: 'abc' } },
+    { minimumAppVersion: '1.0.1' },
+    { minimumAppVersion: 'broken' },
+  ])
+    await expect(verifyBundle({ ...signedContents, ...change })).rejects.toThrow();
+  await expect(
+    verifyContentBundle({ ...contents, digest: hash('wrong') }, 's', keys, '1.0.0', now, false),
+  ).rejects.toThrow('AP_RESOURCE_INTEGRITY_INVALID');
+});
+it('requires known keys and authentic signatures', async () => {
+  await expect(verifyRules(pack, rules, payload.version, new Map())).rejects.toThrow(
+    'AP_RESOURCE_TRUST_UNAVAILABLE',
+  );
+  await expect(verifyBundle(signedContents, new Map())).rejects.toThrow(
+    'AP_RESOURCE_TRUST_UNAVAILABLE',
+  );
+  for (const value of ['#', 'a', 'AA=', 'ab', 'AAAA', Buffer.alloc(64).toString('base64')])
+    await expect(
+      verifyBundle({ ...signedContents, signature: { ...signedContents.signature, value } }),
+    ).rejects.toThrow('AP_RESOURCE_SIGNATURE_INVALID');
+  for (const header of [
+    null,
+    { alg: 'none' },
+    { alg: 'EdDSA', kid: 'unknown' },
+    { alg: 'EdDSA', kid: 'test', typ: 1 },
+    { alg: 'EdDSA', kid: 'test', extra: true },
+  ])
+    await expect(verifyRules(signedRules(rules, header))).rejects.toThrow(
+      'AP_RESOURCE_SIGNATURE_INVALID',
+    );
+  const [head, body] = pack.signature.compactJws.split('.');
+  for (const compactJws of [
+    'a',
+    'a.b.c.d',
+    '!.a.b',
+    'a.!.b',
+    'a.b.c',
+    head + '.' + body + '.AA',
+    head + '.' + body + '.' + Buffer.alloc(64).toString('base64url'),
+  ])
+    await expect(
+      verifyRules({ ...pack, signature: { ...pack.signature, compactJws } }),
+    ).rejects.toThrow('AP_RESOURCE_SIGNATURE_INVALID');
+});
