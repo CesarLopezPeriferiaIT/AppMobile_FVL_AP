@@ -19,6 +19,7 @@ import {
   closeVisitLocally,
   confirmVisitContinues,
   markVisitClosePending,
+  returnToHemorrhageProtocol,
   type VisitClosure,
 } from '../application/visit-lifecycle';
 import type { ScreenId, Visit } from '../domain/visit';
@@ -30,7 +31,11 @@ import {
 } from './resource-repository';
 import { getResourceTrustPolicy } from './resource-trust-policy';
 import { createRulesAdapter, formDefinitions } from './rules-adapter';
-import { createVisitRepository, importLegacyVisitPartition } from './sqlite-visit-repository';
+import {
+  createVisitRepository,
+  importLegacyVisitPartition,
+  runVisitDatabaseTask,
+} from './sqlite-visit-repository';
 import { createProtectedVisitSync, type VisitSyncBinding } from './ap-sync-transport';
 import { getSyncProtectionProfile, protectDeviceOperation } from './sync-protection';
 import { verifyOfflinePermit } from './offline-permit';
@@ -78,47 +83,50 @@ export async function openVisitServices(
   );
   const legacyName = `ap-${legacyScope}.db`;
   const legacyKeyName = `fvl.ap.${legacyScope}.key`;
-  const storedKey = await secureStorage.getItem(keyName);
-  if ((await expoSqliteDriver.exists(name)) && (!storedKey || !isValidDatabaseKey(storedKey))) {
-    throw new Error('PARTITION_KEY_UNAVAILABLE');
-  }
-  const keyStore = createDatabaseKeyStore({
-    getItem: () => secureStorage.getItem(keyName),
-    setItem: (_, value) => secureStorage.setItem(keyName, value),
-    deleteItem: () => secureStorage.deleteItem(keyName),
-  });
-  const db = await expoSqliteDriver.open(name);
-  try {
-    const cipher = await db.first<{ cipher_version: string }>('PRAGMA cipher_version');
-    if (!cipher?.cipher_version) throw new Error('CIPHER_UNAVAILABLE');
-    const key = await keyStore.loadOrCreate();
-    await db.exec(`PRAGMA key = "x'${key}'"`);
-    await db.exec('PRAGMA foreign_keys = ON');
-    await runMigrations(db, visitMigrations, Date.now);
-    if (legacyName !== name && (await expoSqliteDriver.exists(legacyName))) {
-      const legacyKey = await secureStorage.getItem(legacyKeyName);
-      if (!legacyKey || !isValidDatabaseKey(legacyKey))
-        throw new Error('LEGACY_PARTITION_KEY_UNAVAILABLE');
-      const legacyDb = await expoSqliteDriver.open(legacyName);
-      try {
-        const legacyCipher = await legacyDb.first<{ cipher_version: string }>(
-          'PRAGMA cipher_version',
-        );
-        if (!legacyCipher?.cipher_version) throw new Error('CIPHER_UNAVAILABLE');
-        await legacyDb.exec(`PRAGMA key = "x'${legacyKey}'"`);
-        await legacyDb.exec('PRAGMA foreign_keys = ON');
-        await runMigrations(legacyDb, visitMigrations, Date.now);
-        await importLegacyVisitPartition(legacyDb, db, legacyName, new Date().toISOString());
-      } finally {
-        await legacyDb.close();
-      }
+  const database = await runVisitDatabaseTask(name, async () => {
+    const storedKey = await secureStorage.getItem(keyName);
+    if ((await expoSqliteDriver.exists(name)) && (!storedKey || !isValidDatabaseKey(storedKey))) {
+      throw new Error('PARTITION_KEY_UNAVAILABLE');
     }
-    if (currentSubject() !== owner) throw new Error('AUTH_REQUIRED');
-  } catch (error) {
-    await db.close();
-    throw error;
-  }
-  const repository = createVisitRepository(db, syncBinding?.requiresSnapshot);
+    const keyStore = createDatabaseKeyStore({
+      getItem: () => secureStorage.getItem(keyName),
+      setItem: (_, value) => secureStorage.setItem(keyName, value),
+      deleteItem: () => secureStorage.deleteItem(keyName),
+    });
+    const db = await expoSqliteDriver.open(name);
+    try {
+      const cipher = await db.first<{ cipher_version: string }>('PRAGMA cipher_version');
+      if (!cipher?.cipher_version) throw new Error('CIPHER_UNAVAILABLE');
+      const key = await keyStore.loadOrCreate();
+      await db.exec(`PRAGMA key = "x'${key}'"`);
+      await db.exec('PRAGMA foreign_keys = ON');
+      await runMigrations(db, visitMigrations, Date.now);
+      if (legacyName !== name && (await expoSqliteDriver.exists(legacyName))) {
+        const legacyKey = await secureStorage.getItem(legacyKeyName);
+        if (!legacyKey || !isValidDatabaseKey(legacyKey))
+          throw new Error('LEGACY_PARTITION_KEY_UNAVAILABLE');
+        const legacyDb = await expoSqliteDriver.open(legacyName);
+        try {
+          const legacyCipher = await legacyDb.first<{ cipher_version: string }>(
+            'PRAGMA cipher_version',
+          );
+          if (!legacyCipher?.cipher_version) throw new Error('CIPHER_UNAVAILABLE');
+          await legacyDb.exec(`PRAGMA key = "x'${legacyKey}'"`);
+          await legacyDb.exec('PRAGMA foreign_keys = ON');
+          await runMigrations(legacyDb, visitMigrations, Date.now);
+          await importLegacyVisitPartition(legacyDb, db, legacyName, new Date().toISOString());
+        } finally {
+          await legacyDb.close();
+        }
+      }
+      if (currentSubject() !== owner) throw new Error('AUTH_REQUIRED');
+    } catch (error) {
+      await db.close();
+      throw error;
+    }
+    return db;
+  });
+  const repository = createVisitRepository(database, syncBinding?.requiresSnapshot, name);
   let active = true;
   const hasAccess = () => active && currentSubject() === owner;
   const requireAccess = () => {
@@ -312,7 +320,7 @@ export async function openVisitServices(
         serverVersion: null,
       };
     },
-    save: (visit: Visit, fields: Visit['fields'], screen?: ScreenId) => {
+    save: (visit: Visit, fields: Visit['fields'], screen?: ScreenId, prepareReferral?: boolean) => {
       requireAccess();
       if (visit.subject !== context.subject) throw new Error('FORBIDDEN');
       return saveVisitStep(
@@ -323,10 +331,17 @@ export async function openVisitServices(
         randomUUID,
         () => new Date().toISOString(),
         screen,
+        prepareReferral,
       ).then((result) => {
         if (result.kind === 'saved') afterSave(result);
         return result;
       });
+    },
+    returnToHemorrhage: (visit: Visit) => {
+      requireOwnedVisit(visit);
+      return returnToHemorrhageProtocol(repository, visit, randomUUID, () =>
+        new Date().toISOString(),
+      ).then(afterSave);
     },
     confirmContinues: (visit: Visit) => {
       requireOwnedVisit(visit);
@@ -433,6 +448,29 @@ export function createVisitPreparation(deps: PreparationDeps): () => Promise<Vis
       : undefined;
   };
 
+  const openCached = async (onlineContext?: ApSessionContext) => {
+    if (!deps.loadOfflineAccess || deps.isOfflineConfigured?.() === false) return null;
+    const subject = deps.currentSubject();
+    const offline = subject ? await deps.loadOfflineAccess(subject) : null;
+    if (
+      !offline ||
+      offline.context.subject !== subject ||
+      !offline.isScopeCurrent() ||
+      !Number.isFinite(offline.permitValidUntil) ||
+      (onlineContext &&
+        (onlineContext.scopeHash !== offline.context.scopeHash ||
+          onlineContext.siteId !== offline.context.siteId))
+    )
+      return null;
+    return openVerified(
+      offline.context,
+      offline.resources,
+      Math.min(offline.permitValidUntil, offline.resources.validUntil),
+      offline.isScopeCurrent,
+      await bindAuthorizedSync(offline.context),
+    );
+  };
+
   return async () => {
     const result = await deps.auth().loadApSession();
     if (result.kind !== 'unavailable' && result.kind !== 'authorized')
@@ -445,28 +483,29 @@ export function createVisitPreparation(deps: PreparationDeps): () => Promise<Vis
       deps.loadOfflineAccess &&
       (deps.isOfflineConfigured?.() ?? true)
     ) {
-      const subject = deps.currentSubject();
-      const offline = subject ? await deps.loadOfflineAccess(subject) : null;
-      if (
-        !offline ||
-        offline.context.subject !== subject ||
-        !Number.isFinite(offline.permitValidUntil)
-      )
-        throw new Error('AP_REAUTH_REQUIRED');
-      return openVerified(
-        offline.context,
-        offline.resources,
-        Math.min(offline.permitValidUntil, offline.resources.validUntil),
-        offline.isScopeCurrent,
-        await bindAuthorizedSync(offline.context),
-      );
+      const offline = await openCached();
+      if (offline) return offline;
+      throw new Error('AP_REAUTH_REQUIRED');
     }
     if (result.kind !== 'authorized' && result.kind !== 'scope-changed') {
       throw new Error('AP_SESSION_UNAVAILABLE');
     }
     const { context } = result;
     if (deps.currentSubject() !== context.subject) throw new Error('AP_REAUTH_REQUIRED');
-    const verified = await deps.loadVerifiedResources(context);
+    const verified = await deps.loadVerifiedResources(context).catch((error: unknown) => {
+      if (
+        error instanceof Error &&
+        (error.message === 'AP_RULES_UNAVAILABLE' || error.message === 'AP_CONTENTS_UNAVAILABLE')
+      )
+        return error;
+      deps.invalidateOfflinePermit?.();
+      throw error;
+    });
+    if (verified instanceof Error) {
+      const offline = await openCached(context);
+      if (offline) return offline;
+      throw verified;
+    }
     const offlineIsCurrent = await deps.activateOfflinePermit?.(context, verified);
     return openVerified(
       context,

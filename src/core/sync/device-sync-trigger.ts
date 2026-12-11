@@ -7,7 +7,7 @@
  * @version 1.0.0
  */
 
-import { addNetworkStateListener } from 'expo-network';
+import { addNetworkStateListener, getNetworkStateAsync } from 'expo-network';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import type { SyncTriggerSource } from './sync-trigger';
@@ -20,11 +20,13 @@ export type NetworkSnapshot = {
 };
 
 export type DeviceSyncTriggerDeps = {
+  readonly currentNetwork?: () => Promise<NetworkSnapshot>;
   readonly onNetworkChange: (listener: (state: NetworkSnapshot) => void) => Subscription;
   readonly onAppStateChange: (listener: (state: AppStateStatus) => void) => Subscription;
 };
 
 const DEVICE_LISTENERS: DeviceSyncTriggerDeps = {
+  currentNetwork: getNetworkStateAsync,
   onNetworkChange: (listener) => addNetworkStateListener(listener),
   onAppStateChange: (listener) => AppState.addEventListener('change', listener),
 };
@@ -39,6 +41,7 @@ export const createDeviceSyncTriggerSource = (
   subscribe: (listener) => {
     let wasOnline: boolean | null = null;
     let previousAppState: AppStateStatus | null = null;
+    let subscribed = true;
     const network = deps.onNetworkChange((state) => {
       const online = isOnline(state);
       if (online && wasOnline === false) {
@@ -46,6 +49,12 @@ export const createDeviceSyncTriggerSource = (
       }
       wasOnline = online;
     });
+    void deps
+      .currentNetwork?.()
+      .then((state) => {
+        if (subscribed && wasOnline === null) wasOnline = isOnline(state);
+      })
+      .catch(() => undefined);
     const app = deps.onAppStateChange((state) => {
       if (state === 'active' && previousAppState !== null && previousAppState !== 'active') {
         listener('app-foreground');
@@ -53,6 +62,7 @@ export const createDeviceSyncTriggerSource = (
       previousAppState = state;
     });
     return () => {
+      subscribed = false;
       network.remove();
       app.remove();
     };

@@ -81,6 +81,36 @@ const setup = (path = ':memory:', initialize = true) => {
   return { database, run, repository: createVisitRepository(database) };
 };
 
+it('serializes transactions issued by concurrent screens of the same SQLite partition', async () => {
+  const { database, repository } = setup();
+  const first = createVisitRepository({ ...database }, false, 'shared-test-partition');
+  const second = createVisitRepository({ ...database }, false, 'shared-test-partition');
+  try {
+    const evaluator = { ruleSetId: 'rules', evaluate: () => evaluation };
+    await Promise.all([
+      saveVisitStep(
+        first,
+        evaluator,
+        { ...visit, id: 'first' },
+        {},
+        () => 'op-1',
+        () => visit.openedAt,
+      ),
+      saveVisitStep(
+        second,
+        evaluator,
+        { ...visit, id: 'second' },
+        {},
+        () => 'op-2',
+        () => visit.openedAt,
+      ),
+    ]);
+    expect((await repository.list()).map(({ id }) => id).sort()).toEqual(['first', 'second']);
+  } finally {
+    await repository.close();
+  }
+});
+
 it.each(['partogram', 'offline'])(
   'upgrades a %s v4 installation without losing pending visits',
   async (variant) => {
