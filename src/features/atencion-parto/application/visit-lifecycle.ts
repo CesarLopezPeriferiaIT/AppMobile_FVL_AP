@@ -117,6 +117,18 @@ export async function markVisitClosePending(
   );
 }
 
+export async function returnToHemorrhageProtocol(
+  repository: VisitRepository,
+  visit: Visit,
+  newId: () => string,
+  now: () => string,
+) {
+  if (visit.screen !== 'P-25') throw new Error('VISIT_STEP_NOT_EDITABLE');
+  return persistLifecycleEvent(repository, visit, {}, newId, now, 'AP_STEP_SAVED', {
+    screen: 'P-09',
+  });
+}
+
 export async function closeVisitLocally(
   repository: VisitRepository,
   visit: Visit,
@@ -126,7 +138,8 @@ export async function closeVisitLocally(
 ) {
   const capturedAt = now();
   const at = 'at' in closure ? closure.at : undefined;
-  if (at && !validPastDateTime(at, capturedAt)) throw new Error('INVALID_CLOSURE_DATETIME');
+  if (at !== undefined && !validPastDateTime(at, capturedAt))
+    throw new Error('INVALID_CLOSURE_DATETIME');
   if (
     closure.kind === 'not-eligible' &&
     (visit.eligible !== false || visit.fields.emergencia_abierta === true)
@@ -173,5 +186,6 @@ export async function closeVisitLocally(
     closed: true,
     completed: true,
     closePending: false,
+    ...(visit.observationPrepared ? { observationPrepared: false } : {}),
   });
 }

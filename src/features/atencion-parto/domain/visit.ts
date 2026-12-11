@@ -35,6 +35,7 @@ export interface Visit {
   readonly alerts?: readonly string[];
   readonly guidance?: readonly string[];
   readonly closePending?: boolean;
+  readonly observationPrepared?: boolean;
   readonly partogram?: Partogram;
 }
 

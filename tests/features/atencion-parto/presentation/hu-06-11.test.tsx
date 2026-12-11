@@ -174,16 +174,33 @@ it('HU-11 prepares referral without closing and requires an explicit confirmatio
     ({
       get: async () => visit,
       close: async () => undefined,
-      save: async (current: Visit, fields: Capture, target: Visit['screen']) =>
-        saveVisitStep(repository, rules, current, fields, () => String(++id), now, target),
+      save: async (
+        current: Visit,
+        fields: Capture,
+        target: Visit['screen'],
+        prepareReferral?: boolean,
+      ) =>
+        saveVisitStep(
+          repository,
+          rules,
+          current,
+          fields,
+          () => String(++id),
+          now,
+          target,
+          prepareReferral,
+        ),
       closeVisit: close,
     }) as unknown as VisitServices;
   await render(<VisitScreen open={open} />);
   await screen.findByTestId('ap-open-transfer-preparation');
   await fireEvent.press(screen.getByTestId('ap-open-transfer-preparation'));
   await screen.findByTestId('ap-transfer-preparation-screen');
-  expect(visit.closed).toBe(false);
+  expect(visit).toMatchObject({ screen: 'P-25', closed: false });
   expect(close).not.toHaveBeenCalled();
+  await cleanup();
+  await render(<VisitScreen open={open} />);
+  await screen.findByTestId('ap-transfer-preparation-screen');
   await chooseTime('ap-transfer-time', new Date(2026, 11, 8, 8, 30));
   await fireEvent.press(screen.getByTestId('ap-confirm-transfer'));
   expect(close).toHaveBeenCalledTimes(1);

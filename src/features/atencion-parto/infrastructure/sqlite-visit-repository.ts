@@ -4,6 +4,23 @@ import type { VisitRepository } from '../application/ports';
 import type { Visit } from '../domain/visit';
 import type { VisitOperation, VisitReceipt, VisitDelivery } from '../domain/sync-contract';
 
+const partitionTasks = new Map<string | SqlDatabase, Promise<unknown>>();
+
+// Expo can reuse the same native connection for multiple mounted screens.
+export function runVisitDatabaseTask<T>(
+  partition: string | SqlDatabase,
+  work: () => Promise<T>,
+): Promise<T> {
+  const result = (partitionTasks.get(partition) ?? Promise.resolve()).then(work);
+  const settled = result
+    .catch(() => undefined)
+    .finally(() => {
+      if (partitionTasks.get(partition) === settled) partitionTasks.delete(partition);
+    });
+  partitionTasks.set(partition, settled);
+  return result;
+}
+
 /**
  * Imports a former site-scoped database into the account partition without
  * removing the source. The import marker and rows commit together, so an app
@@ -68,6 +85,7 @@ export async function importLegacyVisitPartition(
 export function createVisitRepository(
   database: SqlDatabase,
   requiresSnapshot = false,
+  partition: string | SqlDatabase = database,
 ): VisitRepository & {
   delivery(): Promise<VisitDelivery[]>;
   recordDeliveryProblem(opId: string, kind: 'failed' | 'conflict'): Promise<void>;
@@ -76,12 +94,7 @@ export function createVisitRepository(
   prepareRequest(opId: string, protect: () => Promise<string>): Promise<string>;
 } {
   // All reads and writes share the same queue to prevent interleaving transactions.
-  let tail: Promise<unknown> = Promise.resolve();
-  const serial = <T>(work: () => Promise<T>): Promise<T> => {
-    const result = tail.then(work);
-    tail = result.catch(() => undefined);
-    return result;
-  };
+  const serial = <T>(work: () => Promise<T>) => runVisitDatabaseTask(partition, work);
   const read = async (id: string): Promise<Visit | null> => {
     const row = await database.first<{ body: string }>('SELECT body FROM ap_visit WHERE id = ?', [
       id,

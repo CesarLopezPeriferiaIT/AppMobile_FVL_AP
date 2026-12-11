@@ -15,12 +15,13 @@ import {
 
 jest.mock('expo-network', () => ({ addNetworkStateListener: jest.fn() }));
 
-const setup = () => {
+const setup = (currentNetwork?: () => Promise<NetworkSnapshot>) => {
   let network: (state: NetworkSnapshot) => void = () => undefined;
   let appState: (state: AppStateStatus) => void = () => undefined;
   const removeNetwork = jest.fn();
   const removeApp = jest.fn();
   const source = createDeviceSyncTriggerSource({
+    currentNetwork,
     onNetworkChange: (listener) => {
       network = listener;
       return { remove: removeNetwork };
@@ -43,6 +44,15 @@ const setup = () => {
 };
 
 describe('createDeviceSyncTriggerSource', () => {
+  it('retries on the first online event when opened while already offline', async () => {
+    const s = setup(async () => ({ isConnected: false }));
+    await Promise.resolve();
+    s.network({ isConnected: true, isInternetReachable: true });
+    expect(s.listener).toHaveBeenCalledTimes(1);
+    expect(s.listener).toHaveBeenCalledWith('network-restored');
+    s.unsubscribe();
+  });
+
   it('fires network-restored only when going from offline to online', () => {
     const s = setup();
     s.network({ isConnected: true, isInternetReachable: true });

@@ -6,6 +6,7 @@ import { validPastDateTime } from './visit-lifecycle';
 export type LaborAction =
   | { kind: 'review' | 'assess' | 'continue' | 'bishop' | 'conduction' | 'latent' }
   | { kind: 'take'; at: string; fields: Capture; entryId?: string }
+  | { kind: 'observation-preparation'; prepared: boolean }
   | { kind: 'bishop-record'; score: number; conditions: boolean | null }
   | { kind: 'conduction-record'; available: boolean; rate: number | null };
 
@@ -56,7 +57,12 @@ export async function advanceLabor(
     persist(
       repository,
       visit,
-      { screen, completed: false, fields: { ...visit.fields, ...fields } },
+      {
+        screen,
+        completed: false,
+        fields: { ...visit.fields, ...fields },
+        ...(visit.observationPrepared ? { observationPrepared: false } : {}),
+      },
       fields,
       id,
       at,
@@ -64,6 +70,17 @@ export async function advanceLabor(
     );
   const destination = laborDestination(visit);
   switch (action.kind) {
+    case 'observation-preparation':
+      if (visit.screen !== 'P-14' || destination !== 'observation') break;
+      return persist(
+        repository,
+        visit,
+        { observationPrepared: action.prepared },
+        {},
+        id,
+        at,
+        'AP_LABOR_STEP',
+      );
     case 'review':
       if (visit.screen === 'P-07' && visit.completed && destination !== 'blocked')
         return go('P-14');

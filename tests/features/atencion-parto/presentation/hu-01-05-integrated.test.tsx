@@ -18,7 +18,9 @@ import { saveVisitStep } from '../../../../src/features/atencion-parto/applicati
 import {
   closeVisitLocally,
   markVisitClosePending,
+  returnToHemorrhageProtocol,
 } from '../../../../src/features/atencion-parto/application/visit-lifecycle';
+import { createVisitSync } from '../../../../src/features/atencion-parto/application/sync-visits';
 import { resumeVisit } from '../../../../src/features/atencion-parto/application/resume-visit';
 import type { SqlDatabase } from '../../../../src/features/offline/infrastructure/sql-database';
 import type { Visit, Capture } from '../../../../src/features/atencion-parto/domain/visit';
@@ -257,6 +259,135 @@ it('HU-01/02/04/05 captures through real forms and HU-03 resumes after closing a
     rmSync(dir, { recursive: true });
   }
 }, 30_000);
+
+it.each(['classification', 'referral', 'prolapse', 'double positive'] as const)(
+  'keeps the HU-06–HU-11 %s path across SQLite reopen and drains the queue on reconnect',
+  async (pathType) => {
+    const dir = mkdtempSync(join(tmpdir(), 'fvl-hu-06-11-offline-'));
+    let connection = open(join(dir, 'visits.sqlite'));
+    let sequence = 0;
+    const nextId = () => String(++sequence);
+    let visit: Visit = {
+      id: 'offline-visit',
+      subject: 'fixture-user',
+      siteId: 'fixture-site',
+      episodeId: 'offline-episode',
+      ruleSetId: rules.ruleSetId,
+      openedAt: now(),
+      updatedAt: now(),
+      screen: 'P-01',
+      revision: 0,
+      fields: {},
+      eligible: null,
+      completed: false,
+      closed: false,
+      serverVersion: null,
+    };
+    const reopen = async () => {
+      await connection.repository.close();
+      connection = open(join(dir, 'visits.sqlite'));
+      visit = (await connection.repository.get(visit.id))!;
+    };
+    const save = async (fields: Capture, screen: Visit['screen'], prepareReferral = false) => {
+      const result = await saveVisitStep(
+        connection.repository,
+        rules,
+        visit,
+        fields,
+        nextId,
+        now,
+        visit.screen,
+        prepareReferral,
+      );
+      if (result.kind === 'invalid') throw new Error(result.evaluation.errors.join(', '));
+      visit = result.visit;
+      await reopen();
+      expect(visit.screen).toBe(screen);
+      expect(visit.closed).toBe(false);
+    };
+    try {
+      for (const migration of visitMigrations) {
+        for (const sql of migration.statements) connection.sqlite.exec(sql);
+      }
+      await save(eligible, 'P-02');
+      await save(admission, 'P-03');
+      await save(vitals, 'P-05');
+      await save(fetal, 'P-06');
+      expect(visit.fields.categoria_fetal).toBe('I');
+      if (pathType === 'classification') {
+        await save(triage, 'P-04');
+        await save(gyn, 'P-07');
+        await save(
+          Object.fromEntries(REFERRAL_GROUPS.map(({ noneKey }) => [noneKey, true])),
+          'P-07',
+        );
+        expect(visit.fields.clasificacion).toBe('Verde');
+      } else if (pathType === 'referral') {
+        await save({ sangrado_tamizaje: true, prolapso_tamizaje: false }, 'P-09');
+        await save({ ecografia_placenta: 'Placenta previa', rh_materno: 'Negativo' }, 'P-25', true);
+        expect(visit.alerts?.join(' ')).toMatch(/No retrase el traslado/);
+        visit = await returnToHemorrhageProtocol(connection.repository, visit, nextId, now);
+        await reopen();
+        expect(visit.screen).toBe('P-09');
+        expect(visit.fields.ecografia_placenta).toBe('Placenta previa');
+        await save({}, 'P-25', true);
+        visit = await closeVisitLocally(
+          connection.repository,
+          visit,
+          { kind: 'referral', at: now() },
+          nextId,
+          now,
+        );
+        await reopen();
+        expect(visit).toMatchObject({
+          screen: 'P-25',
+          closed: true,
+          fields: { desenlace: 'Remisión' },
+        });
+      } else if (pathType === 'prolapse') {
+        await save({ prolapso_tamizaje: true }, 'P-22');
+        expect(visit.fields.emergencia_abierta).toBe(true);
+        await save({ prolapso_confirmado: false }, 'P-06');
+        expect(visit.fields.prolapso_tamizaje).toBe(false);
+      } else {
+        await save({ sangrado_tamizaje: true, prolapso_tamizaje: true }, 'P-06');
+        expect(visit.fields).toMatchObject({ sangrado_tamizaje: true, prolapso_tamizaje: true });
+        expect(visit.alerts?.join(' ')).toMatch(/hemorragia/i);
+        expect(visit.alerts?.join(' ')).toMatch(/prolapso/i);
+      }
+      expect(await connection.repository.delivery()).toMatchObject([
+        { state: 'pending', remaining: sequence },
+      ]);
+      let connected = false;
+      let sent = 0;
+      const sync = createVisitSync(
+        connection.repository,
+        async (operation) => {
+          expect(operation.snapshot?.revision).toBe(++sent);
+          expect(operation.baseVersion).toBe(sent === 1 ? null : String(sent - 1));
+          return {
+            opId: operation.opId,
+            visitId: operation.visitId,
+            state: 'APLICADA',
+            resultVersion: String(sent),
+          };
+        },
+        () => connected,
+      );
+      await sync();
+      expect(sent).toBe(0);
+      connected = true;
+      await sync();
+      expect(sent).toBe(sequence);
+      expect(await connection.repository.delivery()).toMatchObject([
+        { state: 'sent', remaining: 0 },
+      ]);
+    } finally {
+      await connection.repository.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 it('HU-03 persists a pending closure across SQLite reopen and closes locally as unknown', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'fvl-hu-closure-'));
@@ -646,8 +777,138 @@ it('atomically opens the partogram once and recovers ordered and rectified takes
     expect(operations.slice(2).map((op) => op.snapshot?.partogram?.entries.length)).toEqual([
       1, 2, 3, 4,
     ]);
+    expect(await connection.repository.delivery()).toMatchObject([
+      { state: 'pending', remaining: operations.length },
+    ]);
+    let connected = false;
+    let ackCount = 0;
+    const sync = createVisitSync(
+      connection.repository,
+      async (operation) => {
+        expect(operation.opId).toBe(operations[ackCount]?.opId);
+        expect(operation.snapshot).toEqual(operations[ackCount]?.snapshot);
+        return {
+          opId: operation.opId,
+          visitId: operation.visitId,
+          state: 'APLICADA',
+          resultVersion: String(++ackCount),
+        };
+      },
+      () => connected,
+    );
+    await sync();
+    expect(ackCount).toBe(0);
+    connected = true;
+    await sync();
+    expect(await connection.repository.delivery()).toMatchObject([{ state: 'sent', remaining: 0 }]);
+    expect((await connection.repository.get(visit.id))?.partogram).toEqual(restored.partogram);
   } finally {
     await connection.repository.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it.each(['observation', 'latent'] as const)(
+  'resumes the saved %s route between HU-17 and HU-22 and keeps its actions queued',
+  async (route) => {
+    const dir = mkdtempSync(join(tmpdir(), 'fvl-labor-offline-'));
+    const path = join(dir, 'visits.sqlite');
+    let connection = open(path);
+    let sequence = 0;
+    const id = () => String(++sequence);
+    let visit: Visit = {
+      id: 'labor-offline',
+      episodeId: 'episode',
+      subject: 'fixture',
+      siteId: 'test',
+      ruleSetId: rules.ruleSetId,
+      openedAt: now(),
+      updatedAt: now(),
+      screen: 'P-07',
+      revision: 1,
+      eligible: true,
+      completed: true,
+      closed: false,
+      serverVersion: null,
+      fields: {
+        ...eligible,
+        ...triage,
+        categoria_fetal: 'I',
+        clasificacion: 'Verde',
+        trabajo_parto_confirmado: route === 'latent',
+        contracciones_10: 2,
+        dilatacion: 4,
+      },
+    };
+    const reopen = async () => {
+      await connection.repository.close();
+      connection = open(path);
+      visit = (await connection.repository.get(visit.id))!;
+    };
+    const run = async (action: Parameters<typeof advanceLabor>[2], screen: Visit['screen']) => {
+      const updated = await advanceLabor(connection.repository, visit, action, id, now);
+      await reopen();
+      expect(visit).toEqual(updated);
+      expect(visit.screen).toBe(screen);
+      expect(visit.closed).toBe(false);
+    };
+    try {
+      for (const migration of visitMigrations) {
+        for (const sql of migration.statements) connection.sqlite.exec(sql);
+      }
+      await connection.repository.save(
+        visit,
+        {
+          schemaVersion: 1,
+          opId: id(),
+          visitId: visit.id,
+          type: 'CREATE_VISIT',
+          baseVersion: null,
+          payload: {
+            episodeId: visit.episodeId,
+            openedAt: now(),
+            screenId: 'P-07',
+            fields: visit.fields,
+            ruleSetId: visit.ruleSetId,
+          },
+        },
+        0,
+      );
+      await run({ kind: 'review' }, 'P-14');
+      if (route === 'observation') {
+        await run({ kind: 'observation-preparation', prepared: true }, 'P-14');
+        expect(visit.observationPrepared).toBe(true);
+        await run({ kind: 'observation-preparation', prepared: false }, 'P-14');
+        expect(visit.observationPrepared).toBe(false);
+        await run({ kind: 'observation-preparation', prepared: true }, 'P-14');
+        await closeVisitLocally(connection.repository, visit, { kind: 'observation' }, id, now);
+        await reopen();
+        expect(visit).toMatchObject({
+          closed: true,
+          observationPrepared: false,
+          fields: { desenlace: 'Observación o alta con signos de alarma' },
+        });
+      } else {
+        await run({ kind: 'continue' }, 'P-15');
+        await run({ kind: 'bishop' }, 'P-16');
+        await run({ kind: 'bishop-record', score: 4, conditions: false }, 'P-16');
+        expect(visit.fields).toMatchObject({ bishop: 4, condiciones_induccion: false });
+        await run({ kind: 'bishop-record', score: 8, conditions: null }, 'P-16');
+        await run({ kind: 'conduction' }, 'P-17');
+        await run({ kind: 'conduction-record', available: false, rate: null }, 'P-17');
+        expect(visit.fields.oxitocina_disponible).toBe(false);
+        await run({ kind: 'conduction-record', available: true, rate: 24 }, 'P-17');
+        expect(visit.fields.velocidad_oxitocina_registrada).toBe(24);
+        await run({ kind: 'latent' }, 'P-15');
+        await run({ kind: 'assess' }, 'P-04');
+        expect(visit.fields.trabajo_parto_confirmado).toBeNull();
+      }
+      expect(await connection.repository.delivery()).toMatchObject([
+        { state: 'pending', remaining: sequence, closed: route === 'observation' },
+      ]);
+    } finally {
+      await connection.repository.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

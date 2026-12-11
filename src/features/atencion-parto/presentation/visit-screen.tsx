@@ -81,7 +81,6 @@ export function VisitScreen({
   const [message, setMessage] = useState('Preparando la visita…');
   const [busy, setBusy] = useState(false);
   const [partogramDirty, setPartogramDirty] = useState(false);
-  const [transferPreparation, setTransferPreparation] = useState(false);
   const [delivery, setDelivery] = useState<{ id: string; label: string }>();
   const [closureAt, setClosureAt] = useState('');
   const [drafts, setDrafts] = useState<Partial<Record<ScreenId, Capture>>>({});
@@ -109,7 +108,11 @@ export function VisitScreen({
             ? restored.fields.hora_salida_traslado
             : '',
         );
-        setMessage(restored ? '' : 'La visita no está disponible para esta cuenta.');
+        setMessage(
+          restored
+            ? (restored.alerts?.join('\n') ?? '')
+            : 'La visita no está disponible para esta cuenta.',
+        );
       })
       .catch((error: unknown) => {
         if (active) setMessage(visitAccessMessage(error));
@@ -157,7 +160,7 @@ export function VisitScreen({
     return { ...visit?.fields, ...drafts[screen] };
   }
 
-  async function saveStep(fields: Capture, targetScreen?: ScreenId) {
+  async function saveStep(fields: Capture, targetScreen?: ScreenId, prepareReferral?: boolean) {
     if (!visit || saving.current || !services.current) return;
     const screen = targetScreen ?? visit.screen;
     saving.current = true;
@@ -167,7 +170,9 @@ export function VisitScreen({
       const input = Object.fromEntries(
         formDefinitions.pantallas[screen].campos.map((name) => [name, fields[name] ?? null]),
       );
-      const result = await owner.save(visit, input, screen);
+      const result = prepareReferral
+        ? await owner.save(visit, input, screen, true)
+        : await owner.save(visit, input, screen);
       if (services.current !== owner) return;
       if (result.kind === 'invalid') {
         setMessage(result.evaluation.errors.join('\n'));
@@ -207,7 +212,6 @@ export function VisitScreen({
     try {
       const updated = await services.current.closeVisit(visit, closure);
       setVisit(updated);
-      setTransferPreparation(false);
       setMessage('Cierre guardado en este dispositivo. Pendiente de sincronizar.');
     } catch (error) {
       setMessage(
@@ -250,16 +254,17 @@ export function VisitScreen({
 
   async function prepareTransfer() {
     if (!visit || busy || reviewScreen) return;
-    if (visit.completed || (await saveStep(initialFor('P-09'), 'P-09')))
-      setTransferPreparation(true);
+    await saveStep(initialFor('P-09'), 'P-09', true);
   }
 
+  const transferPreparation = visit?.screen === 'P-25' && !visit.closed;
   const bothEmergenciesPositive =
     visit?.screen === 'P-06' &&
     visit.fields.sangrado_tamizaje === true &&
     visit.fields.prolapso_tamizaje === true;
   const extendedLabor = visit && ['P-14', 'P-15', 'P-16', 'P-17', 'P-18'].includes(visit.screen);
-  const emergencyScreen = visit?.screen === 'P-09' || visit?.screen === 'P-22';
+  const emergencyScreen =
+    visit?.screen === 'P-09' || visit?.screen === 'P-22' || visit?.screen === 'P-25';
   const noEligible =
     visit?.eligible === false &&
     visit.completed &&
@@ -300,12 +305,28 @@ export function VisitScreen({
   function goBack() {
     if (busy || saving.current) return;
     if (transferPreparation) {
-      setTransferPreparation(false);
+      void returnToProtocol();
       return;
     }
     if (previousScreen) showStep(previousScreen);
     else if (router.canGoBack()) router.back();
     else router.replace('/atencion-parto');
+  }
+
+  async function returnToProtocol() {
+    const owner = services.current;
+    if (!visit || !owner || saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    try {
+      const updated = await owner.returnToHemorrhage(visit);
+      if (services.current === owner) setVisit(updated);
+    } catch {
+      if (services.current === owner) setMessage('No se pudo volver al protocolo. Reintente.');
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
   }
   function goHome() {
     if (busy || saving.current) return;
@@ -543,7 +564,7 @@ export function VisitScreen({
           Registrar traslado
         </Button>
       ) : null}
-      {transferPreparation && visit?.screen === 'P-09' && !visit.closed ? (
+      {transferPreparation ? (
         <View testID="ap-transfer-preparation-screen" style={styles.resultCard}>
           <Text variant="headlineSmall" style={styles.progressTitle} accessibilityRole="header">
             Preparación de remisión
@@ -572,11 +593,7 @@ export function VisitScreen({
           >
             Confirmar remisión y cerrar
           </Button>
-          <Button
-            testID="ap-return-to-hemorrhage-protocol"
-            disabled={busy}
-            onPress={() => setTransferPreparation(false)}
-          >
+          <Button testID="ap-return-to-hemorrhage-protocol" disabled={busy} onPress={goBack}>
             Atrás
           </Button>
         </View>
@@ -672,7 +689,9 @@ export function VisitScreen({
       ) : null}
       {visit?.closed ? (
         <Text style={styles.statusCard}>
-          Cierre guardado en este dispositivo. Pendiente de sincronizar.
+          {delivery?.id === visit.id && delivery.label === 'Enviado'
+            ? 'Cierre sincronizado.'
+            : 'Cierre guardado en este dispositivo. Pendiente de sincronizar.'}
         </Text>
       ) : visit?.completed && !noEligible && !emergencyScreen ? (
         <Text style={styles.statusCard}>

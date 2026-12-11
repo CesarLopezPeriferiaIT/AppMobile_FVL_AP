@@ -15,7 +15,6 @@ type Props = {
   onDirty: (dirty: boolean) => void;
 };
 export function LaborReview({ visit, busy, run, closeObservation, onDirty }: Props) {
-  const [closing, setClosing] = useState(false);
   const [bishop, setBishop] = useState(String(visit.fields.bishop ?? ''));
   const [conditions, setConditions] = useState<boolean | null>(
     typeof visit.fields.condiciones_induccion === 'boolean'
@@ -173,19 +172,15 @@ export function LaborReview({ visit, busy, run, closeObservation, onDirty }: Pro
       {destination === 'observation' && (
         <>
           <Text>Observación o alta con signos de alarma</Text>
-          {closing ? (
+          {visit.observationPrepared ? (
             <View style={styles.card}>
               <Button mode="contained" disabled={busy} onPress={closeObservation}>
                 Confirmar cierre
               </Button>
-              <Button disabled={busy} onPress={() => setClosing(false)}>
-                Cancelar
-              </Button>
+              {action('Cancelar', { kind: 'observation-preparation', prepared: false })}
             </View>
           ) : (
-            <Button disabled={busy} onPress={() => setClosing(true)}>
-              Preparar desenlace
-            </Button>
+            action('Preparar desenlace', { kind: 'observation-preparation', prepared: true })
           )}
         </>
       )}

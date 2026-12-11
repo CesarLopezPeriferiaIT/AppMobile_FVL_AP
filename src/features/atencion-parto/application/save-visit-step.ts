@@ -10,8 +10,11 @@ export async function saveVisitStep(
   newId: () => string,
   now: () => string,
   screen: ScreenId = visit.screen,
+  prepareReferral = false,
 ) {
-  if (visit.closed || visit.completed) throw new Error('VISIT_NOT_EDITABLE');
+  if (prepareReferral && (screen !== 'P-09' || visit.screen !== 'P-09'))
+    throw new Error('VISIT_STEP_NOT_EDITABLE');
+  if (visit.closed || (visit.completed && !prepareReferral)) throw new Error('VISIT_NOT_EDITABLE');
   if (screen !== visit.screen) {
     if (visit.fields.emergencia_abierta === true) throw new Error('VISIT_STEP_NOT_EDITABLE');
     const current = INTAKE_FLOW.findIndex((step) => step === visit.screen);
@@ -35,7 +38,7 @@ export async function saveVisitStep(
     fields,
     revision: visit.revision + 1,
     updatedAt: capturedAt,
-    screen: evaluation.nextScreen,
+    screen: prepareReferral ? 'P-25' : evaluation.nextScreen,
     completed: evaluation.complete,
     eligible: evaluation.eligible ?? visit.eligible,
     alerts: evaluation.alerts,

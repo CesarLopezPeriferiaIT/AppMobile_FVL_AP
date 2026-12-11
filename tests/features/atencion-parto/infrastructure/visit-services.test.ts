@@ -47,6 +47,9 @@ jest.mock('../../../../src/features/offline/infrastructure/migrations', () => ({
   runMigrations: jest.fn(),
 }));
 jest.mock('../../../../src/features/atencion-parto/infrastructure/sqlite-visit-repository', () => ({
+  ...jest.requireActual(
+    '../../../../src/features/atencion-parto/infrastructure/sqlite-visit-repository',
+  ),
   createVisitRepository: jest.fn(),
   importLegacyVisitPartition: jest.fn(),
 }));
@@ -396,7 +399,7 @@ it('uses an active verified permit on network loss and rejects expiry and reauth
     },
   };
   mockSession.mockResolvedValue({ kind: 'authorized', context: active });
-  jest.spyOn(publications, 'loadCurrentResources').mockResolvedValue({
+  const loadResources = jest.spyOn(publications, 'loadCurrentResources').mockResolvedValue({
     ruleSetId: 'rules',
     ruleSetVersion: 'AP-base-1.3.0',
     contentBundleId: 'test',
@@ -413,6 +416,10 @@ it('uses an active verified permit on network loss and rejects expiry and reauth
   const online = await getVisitServices();
   expect(online.create().subject).toBe('user');
   await online.close();
+  loadResources.mockRejectedValueOnce(new Error('AP_CONTENTS_UNAVAILABLE'));
+  const cached = await getVisitServices();
+  expect(cached.create().subject).toBe('user');
+  await cached.close();
   mockSession.mockResolvedValue({ kind: 'unavailable' });
   const offline = await getVisitServices();
   expect(offline.create().subject).toBe('user');
