@@ -1,3 +1,10 @@
+/**
+ * Parsing and hints for clinical numeric inputs.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
+
 export type ClinicalNumberFormat = {
   readonly tipo: string;
   readonly precision?: number;

@@ -1,3 +1,10 @@
+/**
+ * Offline clinical module and sponsor hospital directory parsing.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -13,6 +20,33 @@ export interface OfflineModule {
   readonly blocks: readonly ModuleBlock[];
 }
 
+/** HU-33: elemento «Directorio de Hospital Padrino» del paquete de Contenidos de la sede. */
+export interface PadrinoDirectory {
+  readonly contentId: string;
+  readonly version: string;
+  readonly name: string;
+  readonly phone: string;
+}
+
+export const PADRINO_DIRECTORY_TYPE = 'ap-hospital-padrino-directory';
+
+export function parsePadrinoDirectory(
+  value: unknown,
+  contentId: string,
+  version: string,
+): PadrinoDirectory | null {
+  if (!isRecord(value) || value.resourceType !== PADRINO_DIRECTORY_TYPE) return null;
+  if (
+    value.schemaVersion !== '1.0' ||
+    !text(value.name) ||
+    value.name.length > 120 ||
+    typeof value.phone !== 'string' ||
+    !/^\+?[0-9 ()-]{3,20}$/.test(value.phone)
+  )
+    throw new Error('AP_MODULE_INVALID');
+  return { contentId, version, name: value.name.trim(), phone: value.phone };
+}
+
 export interface OfflineModuleBundle {
   readonly scope: string;
   readonly policy: string;
@@ -21,6 +55,7 @@ export interface OfflineModuleBundle {
   readonly validUntil: number;
   readonly modules: readonly OfflineModule[];
   readonly images: readonly { readonly contentId: string; readonly uri: string }[];
+  readonly directory?: PadrinoDirectory;
 }
 
 const text = (value: unknown): value is string =>

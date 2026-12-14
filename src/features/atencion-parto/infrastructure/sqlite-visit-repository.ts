@@ -1,3 +1,9 @@
+/**
+ * Encrypted SQLite repository of visits, facts, protocols and the sync queue.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { ClinicalFact } from '../domain/clinical-fact';
 import type { PartogramEntry } from '../domain/partogram';
 import type { Protocol } from '../domain/protocol';
@@ -84,6 +90,8 @@ export async function importLegacyVisitPartition(
   });
 }
 
+const PARAMETER_COPY_PREFIX = 'parametros:';
+
 export function createVisitRepository(
   database: SqlDatabase,
   requiresSnapshot = false,
@@ -93,6 +101,8 @@ export function createVisitRepository(
   recordDeliveryProblem(opId: string, kind: 'failed' | 'conflict'): Promise<void>;
   readModuleBundle(siteId: string): Promise<string | null>;
   replaceModuleBundle(siteId: string, body: string): Promise<void>;
+  readParameterCopy(siteId: string): Promise<string | null>;
+  replaceParameterCopy(siteId: string, body: string): Promise<void>;
   prepareRequest(opId: string, protect: () => Promise<string>): Promise<string>;
 } {
   // All reads and writes share the same queue to prevent interleaving transactions.
@@ -326,6 +336,25 @@ export function createVisitRepository(
           [siteId, body],
         );
       }),
+    // HU-34: la última sección `parametros` válida comparte la copia de recursos de la sede
+    // (sin tablas nuevas) con una clave propia que la descarga de módulos no toca.
+    readParameterCopy: (siteId) =>
+      serial(
+        async () =>
+          (
+            await database.first<{ body: string }>(
+              'SELECT body FROM ap_module_copy WHERE site_id = ?',
+              [PARAMETER_COPY_PREFIX + siteId],
+            )
+          )?.body ?? null,
+      ),
+    replaceParameterCopy: (siteId, body) =>
+      serial(async () => {
+        await database.run(
+          'INSERT INTO ap_module_copy(site_id, body) VALUES(?, ?) ON CONFLICT(site_id) DO UPDATE SET body = excluded.body',
+          [PARAMETER_COPY_PREFIX + siteId, body],
+        );
+      }),
     nextOperation: () =>
       serial(async () => {
         let operation: VisitOperation | null = null;
@@ -383,7 +412,10 @@ export function createVisitRepository(
             visit_id: string;
             sent: number;
             receipt: string | null;
-          }>('SELECT visit_id, sent, receipt FROM ap_operation WHERE op_id = ?', [receipt.opId]);
+            body: string;
+          }>('SELECT visit_id, sent, receipt, body FROM ap_operation WHERE op_id = ?', [
+            receipt.opId,
+          ]);
           if (
             !row ||
             row.visit_id !== receipt.visitId ||
@@ -398,8 +430,25 @@ export function createVisitRepository(
           }
           const visit = await read(receipt.visitId);
           if (!visit) throw new Error('VISIT_MISSING');
-          await database.run('UPDATE ap_visit SET body = ? WHERE id = ?', [
-            JSON.stringify({ ...visit, serverVersion: receipt.resultVersion }),
+          // HU-32 (D-05): el acuse de la operación de cierre confirma el cierre de la visita.
+          const closing =
+            visit.closeConfirmation === 'pending' &&
+            (JSON.parse(row.body) as VisitOperation).payload.eventType === 'VISIT_CLOSED';
+          const { closeConfirmation: _pending, ...confirmed } = visit;
+          const updated: Visit = closing
+            ? {
+                ...confirmed,
+                closed: true,
+                serverVersion: receipt.resultVersion,
+                fields: {
+                  ...visit.fields,
+                  fecha_cierre_confirmado: receipt.acknowledgedAt ?? null,
+                },
+              }
+            : { ...visit, serverVersion: receipt.resultVersion };
+          await database.run('UPDATE ap_visit SET body = ?, closed = ? WHERE id = ?', [
+            JSON.stringify(updated),
+            Number(updated.closed),
             visit.id,
           ]);
           await database.run('UPDATE ap_operation SET receipt = ? WHERE op_id = ?', [

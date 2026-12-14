@@ -1,3 +1,9 @@
+/**
+ * Ed25519 verification of the offline permit.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { ed25519 } from '@noble/curves/ed25519.js';
 import type { ApSessionContext } from '../../authentication/infrastructure/ap-session-client';
 

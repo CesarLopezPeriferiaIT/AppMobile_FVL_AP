@@ -1,3 +1,10 @@
+/**
+ * Resource trust policy read from the build configuration.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
+
 export type ResourceTrustPolicy = 'pending' | 'signed';
 
 /**

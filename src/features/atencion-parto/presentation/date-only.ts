@@ -1,3 +1,10 @@
+/**
+ * Date parsing and display formatting helpers.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
+
 export function parseDateOnly(value: string | null | undefined): Date | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const [year, month, day] = value.split('-').map(Number);

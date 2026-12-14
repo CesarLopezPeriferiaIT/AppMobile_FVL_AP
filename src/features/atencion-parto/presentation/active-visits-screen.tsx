@@ -1,4 +1,10 @@
-import { useEffect, useState } from 'react';
+/**
+ * Active visits screen with continuity, close state and sponsor hospital access.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
+import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import { router } from 'expo-router';
@@ -10,6 +16,7 @@ import { getVisitServices, type VisitServices } from '../infrastructure/visit-se
 import { visitAccessMessage } from './visit-access-message';
 import { formatDateTimeForDisplay } from './date-only';
 import { VisitClosureControls } from './visit-closure-controls';
+import { PadrinoPanel } from './postpartum-screens';
 
 function displayArrival(value: unknown): string {
   return typeof value === 'string' ? (formatDateTimeForDisplay(value) ?? 'Sin dato') : 'Sin dato';
@@ -43,6 +50,11 @@ export function ActiveVisitsScreen({
   const syncPending = services?.syncPending;
   const [busyVisit, setBusyVisit] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
+  const [padrinoOpen, setPadrinoOpen] = useState(false);
+  const loadDirectory = useCallback(
+    async () => (await services?.offlineModules())?.directory ?? null,
+    [services],
+  );
 
   async function refresh(owner: VisitServices) {
     const list = await owner.list();
@@ -155,7 +167,11 @@ export function ActiveVisitsScreen({
                 Protocolo activo: {PROTOCOL_LABEL[protocol.type]}
               </Text>
             ))}
-            {visit.closePending ? (
+            {visit.closeConfirmation === 'pending' ? (
+              <Text testID={`ap-visit-close-pending-${visit.id}`} style={styles.pendingClose}>
+                Cierre pendiente de confirmación
+              </Text>
+            ) : visit.closePending ? (
               <>
                 <Text accessibilityRole="alert">Pendiente de cierre</Text>
                 <VisitClosureControls
@@ -197,6 +213,24 @@ export function ActiveVisitsScreen({
           </View>
         );
       })}
+      <Button
+        icon="phone"
+        mode="outlined"
+        textColor={colors.critical}
+        style={styles.actionButton}
+        contentStyle={styles.controlContent}
+        testID="ap-open-padrino"
+        onPress={() => setPadrinoOpen(true)}
+      >
+        Llamar a Hospital Padrino
+      </Button>
+      {padrinoOpen ? (
+        <PadrinoPanel
+          visit={null}
+          loadDirectory={loadDirectory}
+          onClose={() => setPadrinoOpen(false)}
+        />
+      ) : null}
       <Button
         mode="contained"
         buttonColor={colors.primary}
@@ -244,6 +278,7 @@ export function ActiveVisitsScreen({
 
 const styles = StyleSheet.create({
   activeProtocol: { color: colors.critical, fontWeight: '700' },
+  pendingClose: { color: colors.warning, fontWeight: '700' },
   content: {
     flexGrow: 1,
     paddingHorizontal: designTokens.space.lg,

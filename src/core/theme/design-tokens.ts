@@ -1,3 +1,9 @@
+/**
+ * Design tokens for spacing, radius, typography and elevation.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { Platform } from 'react-native';
 
 /** Tokens from AP_Design_System_v2; the Android selected-tab color follows its mockup CSS. */

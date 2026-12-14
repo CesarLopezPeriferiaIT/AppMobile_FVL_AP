@@ -1,6 +1,12 @@
+/**
+ * Use case that validates and saves a visit step with its sync operation.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { VisitRepository, VisitResources } from './ports';
 import { INTAKE_FLOW } from '../domain/intake-flow';
-import type { Capture, ScreenId, Visit } from '../domain/visit';
+import { isVisitLocked, type Capture, type ScreenId, type Visit } from '../domain/visit';
 
 export async function saveVisitStep(
   repository: VisitRepository,
@@ -14,7 +20,8 @@ export async function saveVisitStep(
 ) {
   if (prepareReferral && (screen !== 'P-09' || visit.screen !== 'P-09'))
     throw new Error('VISIT_STEP_NOT_EDITABLE');
-  if (visit.closed || (visit.completed && !prepareReferral)) throw new Error('VISIT_NOT_EDITABLE');
+  if (isVisitLocked(visit) || (visit.completed && !prepareReferral))
+    throw new Error('VISIT_NOT_EDITABLE');
   if (screen !== visit.screen) {
     if (visit.fields.emergencia_abierta === true) throw new Error('VISIT_STEP_NOT_EDITABLE');
     const current = INTAKE_FLOW.findIndex((step) => step === visit.screen);

@@ -1,3 +1,9 @@
+/**
+ * Main visit screen that routes each step of the care flow.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { LaborReview } from './labor-review';
 import { PartogramScreen } from './partogram-screen';
 import {
@@ -11,7 +17,7 @@ import {
 import type { IntrapartumAction } from '../application/intrapartum';
 import type { LaborAction } from '../application/partogram';
 import { laborDestination } from '../domain/partogram';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -26,7 +32,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, designTokens } from '../../../core/theme';
 import type { Capture, ScreenId, Visit } from '../domain/visit';
 import { INTAKE_FLOW } from '../domain/intake-flow';
-import { laborPhase } from '../domain/visit';
+import { isVisitLocked, laborPhase } from '../domain/visit';
+import { activeParameters } from '../infrastructure/active-parameters';
+import {
+  ContraceptionScreen,
+  DischargeScreen,
+  PadrinoPanel,
+  PlacentaScreen,
+  postpartumErrorMessage,
+} from './postpartum-screens';
 import type { VisitClosure } from '../application/visit-lifecycle';
 import { getVisitServices, type VisitServices } from '../infrastructure/visit-services';
 import { formDefinitions } from '../infrastructure/rules-adapter';
@@ -90,6 +104,12 @@ export function VisitScreen({
   const scroll = useRef<ScrollViewInstance>(null);
   const [message, setMessage] = useState('Preparando la visita…');
   const [busy, setBusy] = useState(false);
+  const [padrinoOpen, setPadrinoOpen] = useState(false);
+  // HU-33: el contacto sale de la copia local de Contenidos de la sede.
+  const loadDirectory = useCallback(
+    async () => (await services.current?.offlineModules())?.directory ?? null,
+    [],
+  );
   const [partogramDirty, setPartogramDirty] = useState(false);
   const [delivery, setDelivery] = useState<{ id: string; label: string }>();
   const [closureAt, setClosureAt] = useState('');
@@ -216,18 +236,20 @@ export function VisitScreen({
   }
 
   async function closeCurrent(closure: VisitClosure) {
-    if (!visit || visit.closed || !services.current || busy || saving.current) return;
+    if (!visit || isVisitLocked(visit) || !services.current || busy || saving.current) return;
     saving.current = true;
     setBusy(true);
     try {
       const updated = await services.current.closeVisit(visit, closure);
       setVisit(updated);
-      setMessage('Cierre guardado en este dispositivo. Pendiente de sincronizar.');
+      setMessage('Cierre guardado en este dispositivo. Pendiente de confirmación del servidor.');
     } catch (error) {
+      const code = error instanceof Error ? error.message : '';
       setMessage(
-        error instanceof Error && error.message === 'INVALID_CLOSURE_DATETIME'
-          ? 'Registre una fecha y hora válida, no futura, para confirmar la remisión.'
-          : 'No se pudo guardar el cierre. La visita conserva sus datos para reintentar.',
+        postpartumErrorMessage(code) ??
+          (code === 'INVALID_CLOSURE_DATETIME'
+            ? 'Registre una fecha y hora válida, no futura, para confirmar la remisión.'
+            : 'No se pudo guardar el cierre. La visita conserva sus datos para reintentar.'),
       );
     } finally {
       saving.current = false;
@@ -278,11 +300,12 @@ export function VisitScreen({
     } catch (error) {
       const code = error instanceof Error ? error.message : '';
       setMessage(
-        code === 'BIRTH_TIME_REQUIRED'
-          ? 'Complete este campo para continuar.'
-          : code === 'INVALID_FACT_TIME' || code === 'INVALID_BIRTH_TIME'
-            ? 'La fecha no puede ser posterior a hoy.'
-            : 'No se pudo guardar el cambio. Conserva los datos y reintenta.',
+        postpartumErrorMessage(code) ??
+          (code === 'BIRTH_TIME_REQUIRED'
+            ? 'Complete este campo para continuar.'
+            : code === 'INVALID_FACT_TIME' || code === 'INVALID_BIRTH_TIME'
+              ? 'La fecha no puede ser posterior a hoy.'
+              : 'No se pudo guardar el cambio. Conserva los datos y reintenta.'),
       );
       return false;
     } finally {
@@ -296,19 +319,20 @@ export function VisitScreen({
     await saveStep(initialFor('P-09'), 'P-09', true);
   }
 
-  const transferPreparation = visit?.screen === 'P-25' && !visit.closed;
+  const transferPreparation = visit?.screen === 'P-25' && !isVisitLocked(visit);
   const bothEmergenciesPositive =
     visit?.screen === 'P-06' &&
     visit.fields.sangrado_tamizaje === true &&
     visit.fields.prolapso_tamizaje === true;
   const extendedLabor =
-    visit && ['P-14', 'P-15', 'P-16', 'P-17', 'P-18', 'P-20', 'P-21'].includes(visit.screen);
+    visit &&
+    ['P-14', 'P-15', 'P-16', 'P-17', 'P-18', 'P-20', 'P-21', 'P-23', 'P-24'].includes(visit.screen);
   const emergencyScreen =
     visit?.screen === 'P-09' || visit?.screen === 'P-22' || visit?.screen === 'P-25';
   const noEligible =
     visit?.eligible === false &&
     visit.completed &&
-    visit.closed === false &&
+    !isVisitLocked(visit) &&
     visit.fields.emergencia_abierta !== true;
   const screenNote = visit ? formDefinitions.pantallas[visit.screen]?.nota : undefined;
   const transferAt =
@@ -324,12 +348,12 @@ export function VisitScreen({
   const editingPrevious = Boolean(
     reviewing &&
     visit &&
-    !visit.closed &&
+    !isVisitLocked(visit) &&
     !visit.completed &&
     INTAKE_FLOW.some((step) => step === visit.screen),
   );
   const previousScreen: ScreenId | null =
-    visit && !visit.closed
+    visit && !isVisitLocked(visit)
       ? stepIndex > 0
         ? INTAKE_FLOW[stepIndex - 1]
         : displayedScreen === 'P-09' || displayedScreen === 'P-22'
@@ -360,9 +384,11 @@ export function VisitScreen({
     setBusy(true);
     try {
       const updated =
-        typeof visit.fields.origen_remision === 'string'
-          ? await owner.intrapartum(visit, { kind: 'return-from-referral' })
-          : await owner.returnToHemorrhage(visit);
+        visit.fields.origen_egreso === 'P-23' || visit.fields.origen_egreso === 'P-24'
+          ? await owner.intrapartum(visit, { kind: 'back-to-postpartum' })
+          : typeof visit.fields.origen_remision === 'string'
+            ? await owner.intrapartum(visit, { kind: 'return-from-referral' })
+            : await owner.returnToHemorrhage(visit);
       if (services.current === owner) setVisit(updated);
     } catch {
       if (services.current === owner) setMessage('No se pudo volver al protocolo. Reintente.');
@@ -381,7 +407,11 @@ export function VisitScreen({
     const hasDraft =
       partogramDirty ||
       Object.keys(drafts).length > 0 ||
-      Boolean(closureAt && closureAt !== visit?.fields.hora_salida_traslado && !visit?.closed);
+      Boolean(
+        closureAt &&
+        closureAt !== visit?.fields.hora_salida_traslado &&
+        !(visit && isVisitLocked(visit)),
+      );
     if (hasDraft) {
       Alert.alert(
         '¿Volver al inicio?',
@@ -444,6 +474,25 @@ export function VisitScreen({
       <Button onPress={() => router.push('/atencion-parto/modulos')} disabled={busy}>
         Módulos clínicos
       </Button>
+      <Button
+        icon="phone"
+        textColor={colors.critical}
+        disabled={busy}
+        testID="ap-open-padrino"
+        onPress={() => setPadrinoOpen(true)}
+      >
+        Llamar a Hospital Padrino
+      </Button>
+      {padrinoOpen ? (
+        <PadrinoPanel
+          visit={visit}
+          loadDirectory={loadDirectory}
+          record={async (reason, number) =>
+            runIntrapartum({ kind: 'call-attempt', reason, number })
+          }
+          onClose={() => setPadrinoOpen(false)}
+        />
+      ) : null}
       {visit ? (
         <View style={styles.contextCard}>
           <Text style={styles.contextLabel}>CONTEXTO DE LA ATENCIÓN</Text>
@@ -501,10 +550,10 @@ export function VisitScreen({
           onTransfer={() => void runIntrapartum({ kind: 'referral', origin: 'protocolo' })}
         />
       ) : null}
-      {visit?.screen === 'P-22' && !visit.closed && !reviewing && !transferPreparation ? (
+      {visit?.screen === 'P-22' && !isVisitLocked(visit) && !reviewing && !transferPreparation ? (
         <ProlapseScreen visit={visit} busy={busy} now={clinicalNow} run={runIntrapartum} />
       ) : null}
-      {visit?.screen === 'P-09' && !visit.closed && !reviewing && !transferPreparation ? (
+      {visit?.screen === 'P-09' && !isVisitLocked(visit) && !reviewing && !transferPreparation ? (
         <View style={styles.resultCard} accessibilityLabel="Protocolo de hemorragia anteparto">
           <Text style={styles.progressTitle} accessibilityRole="header">
             Hemorragia anteparto
@@ -553,7 +602,8 @@ export function VisitScreen({
       {visit &&
       displayedScreen &&
       !transferPreparation &&
-      (reviewing || (visit.completed && !visit.closed && !noEligible && !emergencyScreen)) ? (
+      (reviewing ||
+        (visit.completed && !isVisitLocked(visit) && !noEligible && !emergencyScreen)) ? (
         <View style={styles.resultCard}>
           <Text style={styles.contextDetail}>
             {editingPrevious ? 'Editar datos' : 'Consulta de datos guardados'}:{' '}
@@ -608,7 +658,7 @@ export function VisitScreen({
           ))}
         </View>
       ) : null}
-      {visit?.screen === 'P-09' && !reviewing && !visit.closed && !transferPreparation ? (
+      {visit?.screen === 'P-09' && !reviewing && !isVisitLocked(visit) && !transferPreparation ? (
         <Button
           mode="contained"
           testID="ap-open-transfer-preparation"
@@ -624,44 +674,21 @@ export function VisitScreen({
           Registrar traslado
         </Button>
       ) : null}
-      {transferPreparation ? (
-        <View testID="ap-transfer-preparation-screen" style={styles.resultCard}>
-          <Text variant="headlineSmall" style={styles.progressTitle} accessibilityRole="header">
-            Preparación de remisión
-          </Text>
-          <Text style={styles.resultText}>Desenlace: Remisión</Text>
-          <DateOnlyField
-            label="Fecha y hora de salida del traslado"
-            includeTime
-            value={transferAt || null}
-            disabled={busy}
-            testID="ap-transfer-time"
-            pickerTitle="Seleccione fecha y hora del traslado"
-            onChange={setClosureAt}
-          />
-          <Button
-            mode="contained"
-            buttonColor={colors.primary}
-            textColor={colors.surface}
-            style={styles.primaryButton}
-            contentStyle={styles.controlContent}
-            testID="ap-confirm-transfer"
-            disabled={busy || !transferAt}
-            onPress={() => {
-              void closeCurrent({ kind: 'referral', at: transferAt });
-            }}
-          >
-            Confirmar remisión y cerrar
-          </Button>
-          <Button testID="ap-return-to-hemorrhage-protocol" disabled={busy} onPress={goBack}>
-            Atrás
-          </Button>
-        </View>
+      {transferPreparation && visit ? (
+        <DischargeScreen
+          key={`discharge-${visit.id}-${visit.revision}`}
+          visit={visit}
+          busy={busy}
+          now={clinicalNow}
+          params={activeParameters()}
+          close={closeCurrent}
+          back={goBack}
+        />
       ) : null}
       {visit?.screen === 'P-07' &&
         visit.completed &&
         !reviewing &&
-        !visit.closed &&
+        !isVisitLocked(visit) &&
         laborDestination(visit) !== 'blocked' && (
           <Button
             testID="ap-continue-labor"
@@ -674,7 +701,7 @@ export function VisitScreen({
         )}
       {visit &&
         extendedLabor &&
-        !visit.closed &&
+        !isVisitLocked(visit) &&
         (visit.screen === 'P-18' ? (
           <>
             <PartogramScreen visit={visit} busy={busy} run={runLabor} onDirty={setPartogramDirty} />
@@ -684,6 +711,22 @@ export function VisitScreen({
           <ExpulsiveScreen visit={visit} busy={busy} now={clinicalNow} run={runIntrapartum} />
         ) : visit.screen === 'P-21' ? (
           <MonitoringScreen visit={visit} busy={busy} now={clinicalNow} run={runIntrapartum} />
+        ) : visit.screen === 'P-23' ? (
+          <PlacentaScreen
+            visit={visit}
+            busy={busy}
+            now={clinicalNow}
+            run={runIntrapartum}
+            params={activeParameters()}
+          />
+        ) : visit.screen === 'P-24' ? (
+          <ContraceptionScreen
+            visit={visit}
+            busy={busy}
+            now={clinicalNow}
+            run={runIntrapartum}
+            params={activeParameters()}
+          />
         ) : (
           <LaborReview
             key={visit.screen}
@@ -717,7 +760,7 @@ export function VisitScreen({
         </View>
       ) : null}
       {visit?.completed &&
-      !visit.closed &&
+      !isVisitLocked(visit) &&
       emergencyScreen &&
       !reviewing &&
       !transferPreparation ? (
@@ -755,17 +798,21 @@ export function VisitScreen({
         </View>
       ) : null}
       {visit?.closed ? (
-        <Text style={styles.statusCard}>
-          {delivery?.id === visit.id && delivery.label === 'Enviado'
-            ? 'Cierre sincronizado.'
-            : 'Cierre guardado en este dispositivo. Pendiente de sincronizar.'}
+        <Text style={styles.statusCard}>Cierre confirmado por el servidor.</Text>
+      ) : visit?.closeConfirmation === 'pending' ? (
+        <Text style={styles.statusCard} testID="ap-close-pending-confirmation">
+          Cierre pendiente de confirmación. La visita sigue en la lista hasta recibir el acuse del
+          servidor; no admite cambios.
         </Text>
       ) : visit?.completed && !noEligible && !emergencyScreen ? (
         <Text style={styles.statusCard}>
           Ingreso inicial guardado. La visita permanece activa para consulta y cierre posterior.
         </Text>
       ) : null}
-      {visit && !visit.closed && !transferPreparation && Object.entries(visit.fields).length ? (
+      {visit &&
+      !isVisitLocked(visit) &&
+      !transferPreparation &&
+      Object.entries(visit.fields).length ? (
         <View style={styles.summaryCard}>
           <Text style={styles.progressTitle}>Datos registrados</Text>
           {Object.entries(visit.fields)

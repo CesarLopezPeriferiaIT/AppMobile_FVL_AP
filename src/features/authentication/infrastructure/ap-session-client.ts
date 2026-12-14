@@ -1,3 +1,9 @@
+/**
+ * Client that obtains the AP session context.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { isAxiosError, type AxiosInstance } from 'axios';
 
 import { isNonBlankString, isRecord } from '../../../core/network/api-envelope';

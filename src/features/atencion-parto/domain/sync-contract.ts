@@ -1,3 +1,9 @@
+/**
+ * Visit operation, receipt and delivery contracts for sync.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { Capture, ScreenId, Visit } from './visit';
 
 export interface VisitOperation {
@@ -14,7 +20,12 @@ export interface VisitOperation {
     readonly fields: Capture;
     readonly ruleSetId: string;
     readonly eventType?: string;
-    readonly provenance?: { readonly evaluatedAt: string; readonly ruleIds: readonly string[] };
+    readonly provenance?: {
+      readonly evaluatedAt: string;
+      readonly ruleIds: readonly string[];
+      readonly engineVersion?: string;
+      readonly parametersVersion?: string;
+    };
   };
 }
 

@@ -1,3 +1,9 @@
+/**
+ * Encoding of visit operations into the protected sync envelope.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { VisitOperation } from '../domain/sync-contract';
 
 export type ProtectedPart = {

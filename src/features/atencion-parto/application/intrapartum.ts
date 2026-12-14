@@ -1,3 +1,9 @@
+/**
+ * Intrapartum and postpartum use cases: clinical facts, protocols, birth, placenta, controls, contraception and call attempts.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { VisitRepository } from './ports';
 import { validPastDateTime } from './visit-lifecycle';
 import { currentFacts, type ClinicalFact, type ClinicalFactType } from '../domain/clinical-fact';
@@ -8,7 +14,15 @@ import {
   type ProtocolEndReason,
   type ProtocolType,
 } from '../domain/protocol';
-import type { Capture, ScreenId, Visit } from '../domain/visit';
+import { isVisitLocked, type Capture, type ScreenId, type Visit } from '../domain/visit';
+import { BUNDLED_PARAMETERS, type ClinicalParameters } from '../domain/clinical-parameters';
+import { birthRecorded } from '../domain/expulsive';
+import {
+  UTEROTONIC_OPTIONS,
+  placentaRecorded,
+  validatePostpartumControl,
+} from '../domain/postpartum';
+import { CHOSEN_METHODS, chosenCategory, contraceptionCategories } from '../domain/contraception';
 
 /**
  * Casos de uso de HU-23 a HU-28. Cada acción guarda la visita y su operación pendiente en una
@@ -33,7 +47,24 @@ export type IntrapartumAction =
       readonly kind: 'referral';
       readonly origin: 'detencion' | 'expulsivo' | 'prolapso' | 'protocolo';
     }
-  | { readonly kind: 'return-from-referral' };
+  | { readonly kind: 'return-from-referral' }
+  // HU-29 a HU-33
+  | { readonly kind: 'open-placenta' }
+  | { readonly kind: 'placenta'; readonly uterotonic: string | null; readonly at: string | null }
+  | { readonly kind: 'postpartum-control'; readonly at: string; readonly value: Capture }
+  | { readonly kind: 'open-contraception' }
+  | {
+      readonly kind: 'contraception';
+      readonly sepsis: boolean | null;
+      readonly lactancia: string | null;
+      readonly tev: boolean | null;
+      readonly chosen: string | null;
+    }
+  | { readonly kind: 'open-discharge' }
+  | { readonly kind: 'back-to-postpartum' }
+  | { readonly kind: 'call-attempt'; readonly reason: string; readonly number: string };
+
+const POSTPARTUM_SCREENS: readonly ScreenId[] = ['P-23', 'P-24'];
 
 const LABOR_SCREENS: readonly ScreenId[] = ['P-18', 'P-20', 'P-21'];
 
@@ -85,6 +116,7 @@ function newFact(
   recordedAt: string,
   id: () => string,
   factId?: string,
+  parametersVersion?: string,
 ): ClinicalFact {
   const prior = factId ? currentFacts(visit.clinicalFacts).find((f) => f.id === factId) : null;
   if (factId && (!prior || prior.type !== type)) throw new Error('FACT_NOT_FOUND');
@@ -95,6 +127,7 @@ function newFact(
     recordedAt,
     revision: prior ? prior.revision + 1 : 1,
     value,
+    ...(parametersVersion ? { parametersVersion } : {}),
   };
 }
 
@@ -116,32 +149,57 @@ export async function advanceIntrapartum(
   action: IntrapartumAction,
   id: () => string,
   now: () => string,
+  params: ClinicalParameters = BUNDLED_PARAMETERS,
 ): Promise<Visit> {
-  if (visit.closed || visit.eligible !== true) throw new Error('INTRAPARTUM_NOT_AVAILABLE');
+  if (isVisitLocked(visit)) throw new Error('INTRAPARTUM_NOT_AVAILABLE');
   const at = now();
-  const inLabor = LABOR_SCREENS.includes(visit.screen) && Boolean(visit.partogram);
-  const withFact = (fact: ClinicalFact, patch: Partial<Visit> = {}) =>
+  const record = (type: ClinicalFactType, clinicalAt: string, value: Capture, factId?: string) =>
+    newFact(visit, type, clinicalAt, value, at, id, factId, params.version);
+  // HU-34 (RF-34.1): cada hecho guarda la versión de parámetros con que se registró.
+  const factFields = (item: ClinicalFact) => ({
+    hecho_id: item.id,
+    hecho_tipo: item.type,
+    hora_clinica: item.clinicalAt,
+    revision_hecho: item.revision,
+    parametros_version: params.version,
+    ...item.value,
+  });
+  const withFacts = (facts: readonly ClinicalFact[], patch: Partial<Visit> = {}) =>
     persist(
       repository,
       visit,
-      { ...patch, clinicalFacts: [...(visit.clinicalFacts ?? []), fact] },
-      {
-        hecho_id: fact.id,
-        hecho_tipo: fact.type,
-        hora_clinica: fact.clinicalAt,
-        revision_hecho: fact.revision,
-        ...fact.value,
-      },
+      { ...patch, clinicalFacts: [...(visit.clinicalFacts ?? []), ...facts] },
+      Object.assign({}, ...facts.map(factFields)) as Capture,
       id,
       at,
-      fact.revision > 1 ? 'AP_FACT_RECTIFIED' : 'AP_FACT_RECORDED',
+      facts.some((item) => item.revision > 1) ? 'AP_FACT_RECTIFIED' : 'AP_FACT_RECORDED',
     );
+  const withFact = (item: ClinicalFact, patch: Partial<Visit> = {}) => withFacts([item], patch);
+
+  // HU-33: el intento de llamada se registra en cualquier visita abierta (no acredita contacto).
+  if (action.kind === 'call-attempt') {
+    const reason = action.reason.trim();
+    if (!reason || !/^\+?[0-9 ()-]{3,20}$/.test(action.number))
+      throw new Error('CALL_ATTEMPT_INVALID');
+    return withFact(
+      record('intento_llamada', at, {
+        motivo: reason.slice(0, 200),
+        numero: action.number,
+        no_confirmatorio: true,
+      }),
+    );
+  }
+  if (visit.eligible !== true) throw new Error('INTRAPARTUM_NOT_AVAILABLE');
+  const inLabor = LABOR_SCREENS.includes(visit.screen) && Boolean(visit.partogram);
+  const inPostpartum = POSTPARTUM_SCREENS.includes(visit.screen);
+  const birthAt = birthRecorded(visit.clinicalFacts);
+  const placenta = placentaRecorded(visit.clinicalFacts);
 
   switch (action.kind) {
     case 'fact': {
       if (!inLabor && visit.screen !== 'P-22') break;
       if (!validPastDateTime(action.at, at)) throw new Error('INVALID_FACT_TIME');
-      return withFact(newFact(visit, action.type, action.at, action.value, at, id, action.factId));
+      return withFact(record(action.type, action.at, action.value, action.factId));
     }
     case 'open':
       if (!inLabor) break;
@@ -171,7 +229,7 @@ export async function advanceIntrapartum(
     case 'reassess': {
       const protocol = activeProtocol(visit.protocols, 'reanimacion_fetal');
       if (!protocol || visit.screen !== 'P-21') break;
-      const fact = newFact(visit, 'reevaluacion_reanimacion', at, { fallo: action.failed }, at, id);
+      const fact = record('reevaluacion_reanimacion', at, { fallo: action.failed });
       return withFact(
         fact,
         action.failed
@@ -185,7 +243,7 @@ export async function advanceIntrapartum(
         .filter((f) => f.type === 'reevaluacion_reanimacion')
         .at(-1)?.value.fallo;
       if (!protocol || failed !== true) break;
-      const fact = newFact(visit, 'decision_fallo', at, { decision: action.decision }, at, id);
+      const fact = record('decision_fallo', at, { decision: action.decision });
       const protocols = endProtocols(
         visit.protocols,
         at,
@@ -204,14 +262,10 @@ export async function advanceIntrapartum(
       if (visit.screen !== 'P-20') break;
       if (action.achieved && (!action.at || !validPastDateTime(action.at, at)))
         throw new Error(action.at ? 'INVALID_BIRTH_TIME' : 'BIRTH_TIME_REQUIRED');
-      const fact = newFact(
-        visit,
-        'nacimiento',
-        action.at ?? at,
-        { logrado: action.achieved, hora: action.at },
-        at,
-        id,
-      );
+      const fact = record('nacimiento', action.at ?? at, {
+        logrado: action.achieved,
+        hora: action.at,
+      });
       return withFact(
         fact,
         action.achieved
@@ -235,14 +289,7 @@ export async function advanceIntrapartum(
       );
     case 'prolapse': {
       if (visit.screen !== 'P-22') break;
-      const fact = newFact(
-        visit,
-        'confirmacion_prolapso',
-        at,
-        { confirmado: action.confirmed },
-        at,
-        id,
-      );
+      const fact = record('confirmacion_prolapso', at, { confirmado: action.confirmed });
       if (action.confirmed) {
         if (activeProtocol(visit.protocols, 'prolapso')) break;
         const protocol: Protocol = {
@@ -285,11 +332,144 @@ export async function advanceIntrapartum(
           activeProtocols(visit.protocols).length > 0) ||
         ((action.origin === 'detencion' || action.origin === 'expulsivo') && inLabor);
       if (!allowed) break;
-      const fact = newFact(visit, 'decision_remision', at, { origen: action.origin }, at, id);
+      const fact = record('decision_remision', at, { origen: action.origin });
       return withFact(fact, {
         screen: 'P-25',
         fields: { origen_remision: visit.screen, desenlace_preparado: 'Remisión' },
       });
+    }
+    case 'open-placenta':
+      if (visit.screen !== 'P-20' || !birthAt) break;
+      return persist(
+        repository,
+        visit,
+        { screen: 'P-23', fields: { fase: 'Posparto' } },
+        { fase: 'Posparto' },
+        id,
+        at,
+        'AP_LABOR_STEP',
+      );
+    case 'placenta': {
+      if (visit.screen !== 'P-23' || !birthAt) break;
+      // RF-29.1: uterotónico obligatorio (MSG-01); hora opcional, no futura (MSG-04) ni previa al nacimiento.
+      if (!UTEROTONIC_OPTIONS.includes(action.uterotonic as (typeof UTEROTONIC_OPTIONS)[number]))
+        throw new Error('UTEROTONIC_REQUIRED');
+      if (
+        action.at !== null &&
+        (!validPastDateTime(action.at, at) || Date.parse(action.at) < Date.parse(birthAt))
+      )
+        throw new Error('INVALID_PLACENTA_TIME');
+      const facts = [record('uterotonico_alumbramiento', at, { uterotonico: action.uterotonic })];
+      if (action.at !== null)
+        facts.push(record('hora_alumbramiento', action.at, { hora: action.at }));
+      return withFacts(facts, {
+        fields: {
+          uterotonico_alumbramiento: action.uterotonic,
+          ...(action.at !== null ? { hora_alumbramiento: action.at } : {}),
+        },
+      });
+    }
+    case 'postpartum-control': {
+      if (visit.screen !== 'P-23' || !birthAt || !placenta.uterotonic) break;
+      if (!validPastDateTime(action.at, at) || Date.parse(action.at) < Date.parse(birthAt))
+        throw new Error('INVALID_FACT_TIME');
+      const problem = validatePostpartumControl(action.value);
+      if (problem)
+        throw new Error(problem === 'MSG-01' ? 'TONE_REQUIRED' : 'BLOOD_PRESSURE_INVALID');
+      const { tono, tas, tad, dolor, sangrado_aumentado, lactancia } = action.value;
+      if (
+        dolor !== undefined &&
+        dolor !== null &&
+        (typeof dolor !== 'number' || dolor < 0 || dolor > 10)
+      )
+        throw new Error('PAIN_OUT_OF_RANGE');
+      return withFact(
+        record('control_posparto', action.at, {
+          tono: tono ?? null,
+          tas: tas ?? null,
+          tad: tad ?? null,
+          dolor: dolor ?? null,
+          sangrado_aumentado: sangrado_aumentado === true,
+          lactancia: lactancia ?? null,
+        }),
+      );
+    }
+    case 'open-contraception':
+      if (visit.screen !== 'P-23' || !placenta.uterotonic) break;
+      return persist(repository, visit, { screen: 'P-24' }, {}, id, at, 'AP_LABOR_STEP');
+    case 'contraception': {
+      if (visit.screen !== 'P-24' || !birthAt) break;
+      if (action.sepsis === null) throw new Error('SEPSIS_REQUIRED');
+      if (action.chosen !== null && !CHOSEN_METHODS.includes(action.chosen as never))
+        throw new Error('METHOD_INVALID');
+      const result = contraceptionCategories(
+        {
+          sepsis: action.sepsis,
+          lactancia: action.lactancia,
+          tev: action.tev,
+          birthAt,
+          placentaAt: placenta.at,
+        },
+        at,
+        params,
+      );
+      const categories: Record<string, string | number> = {};
+      if (result.kind !== 'needs-sepsis') {
+        categories.categoria_diu = result.iud;
+        if (result.kind === 'table' && typeof result.hormonal === 'object')
+          for (const [method, cell] of Object.entries(result.hormonal))
+            categories[`categoria_${method}`] = cell;
+      }
+      const category = action.chosen ? chosenCategory(result, action.chosen) : null;
+      return withFact(
+        record('evaluacion_anticoncepcion', at, {
+          sepsis: action.sepsis,
+          lactancia: action.sepsis ? null : action.lactancia,
+          tev: action.sepsis ? null : action.tev,
+          metodo_elegido: action.chosen,
+          categoria_metodo: category,
+          ...categories,
+        }),
+      );
+    }
+    case 'open-discharge':
+      if (!inPostpartum || !placenta.uterotonic) break;
+      return persist(
+        repository,
+        visit,
+        {
+          screen: 'P-25',
+          fields: {
+            origen_egreso: visit.screen,
+            desenlace_preparado: 'Parto y puerperio inmediato',
+          },
+        },
+        {},
+        id,
+        at,
+        'AP_LABOR_STEP',
+      );
+    case 'back-to-postpartum': {
+      const origin = visit.fields.origen_egreso;
+      const target: ScreenId | null =
+        visit.screen === 'P-24'
+          ? 'P-23'
+          : visit.screen === 'P-25' && (origin === 'P-23' || origin === 'P-24')
+            ? origin
+            : null;
+      if (!target) break;
+      return persist(
+        repository,
+        visit,
+        {
+          screen: target,
+          fields: visit.screen === 'P-25' ? { origen_egreso: null, desenlace_preparado: null } : {},
+        },
+        {},
+        id,
+        at,
+        'AP_LABOR_STEP',
+      );
     }
     case 'return-from-referral': {
       const origin = visit.fields.origen_remision;

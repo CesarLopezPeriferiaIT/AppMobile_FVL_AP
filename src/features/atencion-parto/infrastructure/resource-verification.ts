@@ -1,3 +1,10 @@
+/**
+ * Digest, signature and compatibility checks of rules and content packages.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
+import { parseClinicalParameters, type ClinicalParameters } from '../domain/clinical-parameters';
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { CryptoDigestAlgorithm, CryptoEncoding, digest, digestStringAsync } from 'expo-crypto';
@@ -166,12 +173,15 @@ export async function verifyRuleSetPackage(
 
   assertMinimumVersion(pack.minimumAppVersion, appVersion);
   assertEngineCompatibility(compatibility, bundledEngineVersion);
+  // HU-34: la sección `parametros` puede cambiar sin nueva build; el resto debe coincidir.
   if (
     pack.payload.version !== bundledEngineVersion ||
-    canonicalJson(pack.payload) !== canonicalJson(bundledPayload)
+    canonicalJson(withoutParameters(pack.payload)) !==
+      canonicalJson(withoutParameters(bundledPayload))
   ) {
     throw new Error('AP_RESOURCE_VERSION_INCOMPATIBLE');
   }
+  if (pack.payload.parametros !== undefined) parseClinicalParameters(pack.payload.parametros);
 
   const manifest = withoutSignature(pack);
   await verifyJws(signature, manifest, trustedKeys);
@@ -285,6 +295,57 @@ function isValidWindow(validFrom: string, validUntil: string, now: number): bool
   const start = Date.parse(validFrom);
   const end = Date.parse(validUntil);
   return Number.isFinite(start) && Number.isFinite(end) && start < end && now >= start && now < end;
+}
+
+function withoutParameters(payload: Record<string, unknown>) {
+  const { parametros: _parameters, ...rest } = payload;
+  return rest;
+}
+
+/**
+ * HU-34 con política `pending` (decisión FD Q1B, riesgo aceptado): el paquete vigente se
+ * verifica por identidad y huella SHA-256 del contenido, sin firma institucional, y solo se
+ * toma su sección `parametros`. Devuelve null si el paquete no la trae.
+ */
+export async function extractPublishedParameters(
+  value: unknown,
+  reference: RuleSetReference,
+  siteId: string,
+): Promise<PublishedParameters | null> {
+  // Con `pending` el paquete puede publicarse sin firma: la firma no se exige ni se verifica.
+  const candidate = isRecord(value) ? { signature: UNSIGNED, ...value } : value;
+  if (!isRuleSetPackageCandidate(candidate)) throw new Error('AP_RULES_INVALID');
+  const pack = candidate;
+  if (
+    pack.siteId !== siteId ||
+    pack.ruleSetId !== reference.ruleSetId ||
+    pack.version !== reference.version ||
+    pack.digest.algorithm !== 'sha-256' ||
+    !/^[a-fA-F0-9]{64}$/.test(pack.digest.value)
+  )
+    throw new Error('AP_RULES_INVALID');
+  const payloadDigest = await digestStringAsync(
+    CryptoDigestAlgorithm.SHA256,
+    canonicalJson(pack.payload),
+    { encoding: CryptoEncoding.HEX },
+  );
+  if (payloadDigest.toLowerCase() !== pack.digest.value.toLowerCase())
+    throw new Error('AP_RESOURCE_INTEGRITY_INVALID');
+  return publishedParameters(pack.payload.parametros);
+}
+
+const UNSIGNED = { profile: 'none', keyId: '', compactJws: '' };
+
+export interface PublishedParameters {
+  readonly parsed: ClinicalParameters;
+  /** Sección `parametros` tal como se publicó, para la copia local. */
+  readonly source: Record<string, unknown>;
+}
+
+export function publishedParameters(source: unknown): PublishedParameters | null {
+  if (source === undefined) return null;
+  const parsed = parseClinicalParameters(source);
+  return { parsed, source: source as Record<string, unknown> };
 }
 
 function withoutSignature(value: object): Record<string, unknown> {

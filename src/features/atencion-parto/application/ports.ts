@@ -1,3 +1,10 @@
+/**
+ * Ports between the visit use cases and their repository and rule evaluator.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
+import type { ClinicalParameters } from '../domain/clinical-parameters';
 import type { Capture, ScreenId, Visit } from '../domain/visit';
 import type { VisitOperation, VisitReceipt } from '../domain/sync-contract';
 
@@ -18,10 +25,19 @@ export interface CaptureEvaluation {
   readonly nextScreen: ScreenId;
   readonly complete: boolean;
   readonly derivedFields?: Capture;
-  readonly provenance?: { readonly evaluatedAt: string; readonly ruleIds: readonly string[] };
+  readonly provenance?: {
+    readonly evaluatedAt: string;
+    readonly ruleIds: readonly string[];
+    readonly engineVersion?: string;
+    readonly parametersVersion?: string;
+  };
 }
 
 export interface VisitResources {
   readonly ruleSetId: string;
+  /** HU-34: parámetros clínicos verificados del juego de reglas vigente. */
+  readonly parameters?: ClinicalParameters;
+  /** Sección publicada de la que salen `parameters`, para guardar la copia local. */
+  readonly parametersSource?: Record<string, unknown>;
   evaluate(screen: ScreenId, fields: Capture): CaptureEvaluation;
 }

@@ -1,4 +1,10 @@
-import type { Capture, Visit } from './visit';
+/**
+ * Partogram entities, current takes and labor destination.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
+import { isVisitLocked, type Capture, type Visit } from './visit';
 
 export interface PartogramEntry {
   readonly id: string;
@@ -16,7 +22,7 @@ export interface Partogram {
 export function laborDestination(visit: Visit) {
   const f = visit.fields;
   if (
-    visit.closed ||
+    isVisitLocked(visit) ||
     visit.eligible !== true ||
     f.emergencia_abierta === true ||
     f.sangrado_tamizaje !== false ||

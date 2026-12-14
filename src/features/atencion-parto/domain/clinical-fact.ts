@@ -1,3 +1,9 @@
+/**
+ * Clinical fact entity with revisions and its option catalogs.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { Capture } from './visit';
 
 /**
@@ -16,7 +22,13 @@ export type ClinicalFactType =
   | 'reevaluacion_reanimacion'
   | 'decision_fallo'
   | 'confirmacion_prolapso'
-  | 'medida_prolapso';
+  | 'medida_prolapso'
+  | 'uterotonico_alumbramiento'
+  | 'hora_alumbramiento'
+  | 'control_posparto'
+  | 'evaluacion_anticoncepcion'
+  | 'egreso'
+  | 'intento_llamada';
 
 export interface ClinicalFact {
   readonly id: string;
@@ -25,6 +37,8 @@ export interface ClinicalFact {
   readonly recordedAt: string;
   readonly revision: number;
   readonly value: Capture;
+  /** HU-34: versión de parámetros aplicada al registrar el hecho. */
+  readonly parametersVersion?: string;
 }
 
 export const ANALGESIA_OPTIONS = ['Ninguna', 'Epidural', 'Otra'] as const;

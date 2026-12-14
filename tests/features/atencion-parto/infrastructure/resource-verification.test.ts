@@ -13,6 +13,7 @@ import {
   loadModuleManifest,
   inspectResourceManifest,
 } from '../../../../src/features/atencion-parto/infrastructure/resource-repository';
+import { formDefinitions } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
 
 jest.mock('expo-crypto', () => {
   const crypto = jest.requireActual<typeof import('node:crypto')>('node:crypto');
@@ -25,6 +26,10 @@ jest.mock('expo-crypto', () => {
       Uint8Array.from(crypto.createHash('sha256').update(new Uint8Array(bytes)).digest()).buffer,
   };
 });
+
+// Sección `parametros` del motor (misma fuente que la build).
+const motorParameters = () =>
+  (formDefinitions as unknown as { parametros: Record<string, unknown> }).parametros;
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const keyJson = JSON.stringify({
@@ -109,10 +114,10 @@ function http(...responses: unknown[]) {
 it.each(['signed', 'pending'] as const)(
   'verifies artifacts via the %s repository policy',
   async (policy) => {
-    const client = http(rules, signedContents, ...(policy === 'signed' ? [pack] : []), bytes);
+    const client = http(rules, signedContents, pack, bytes);
     await expect(
       loadCurrentResources(client, 's', policy, keyJson, payload, payload.version, '1.0.0', now),
-    ).resolves.toMatchObject({ ruleSetId: 'rules', contentArtifactCount: 1 });
+    ).resolves.toMatchObject({ ruleSetId: 'rules', contentArtifactCount: 1, parameters: null });
     await expect(
       loadModuleManifest(http(signedContents), 's', policy, keyJson, '1.0.0', now),
     ).resolves.toMatchObject({ bundleId: 'b' });
@@ -120,6 +125,72 @@ it.each(['signed', 'pending'] as const)(
       await expect(loadModuleArtifact(http(source), 's', item)).resolves.toEqual(bytes);
   },
 );
+describe('HU-34: parámetros publicados', () => {
+  const withParameters = (parametros: unknown) => {
+    const published = { ...payload, parametros };
+    return { ...rules, payload: published, digest: hash(canonicalJson(published)) };
+  };
+  const pendingLoad = (...responses: unknown[]) =>
+    loadCurrentResources(
+      http(rules, signedContents, ...responses, bytes),
+      's',
+      'pending',
+      keyJson,
+      payload,
+      payload.version,
+      '1.0.0',
+      now,
+    );
+  const section = { ...motorParameters(), version: 'AP-param-1.1.0' };
+
+  it('con pending activa la sección verificada por huella, sin firma', async () => {
+    const result = await pendingLoad(withParameters(section));
+    expect(result.parameters?.parsed.version).toBe('AP-param-1.1.0');
+    expect(result.parameters?.source).toEqual(section);
+    expect(result).not.toHaveProperty('parametersError');
+    // Las reglas siguen siendo las de la build.
+    expect(result.ruleSetVersion).toBe(payload.version);
+  });
+
+  it('conserva los vigentes y registra solo el código técnico cuando algo falla', async () => {
+    const tampered = { ...withParameters(section), digest: hash('otro') };
+    const outOfRange = withParameters({
+      ...section,
+      posparto: { intervalo_min: 0, ventana_min: 120 },
+    });
+    const cases: [unknown, string][] = [
+      [tampered, 'AP_RESOURCE_INTEGRITY_INVALID'],
+      [outOfRange, 'AP_PARAMETERS_INVALID'],
+      [{ ...withParameters(section), ruleSetId: 'otra' }, 'AP_RULES_INVALID'],
+      [null, 'AP_RULES_INVALID'],
+      [new Error('network'), 'AP_RULES_UNAVAILABLE'],
+    ];
+    for (const [response, code] of cases) {
+      const result = await pendingLoad(response);
+      expect(result.parameters).toBeNull();
+      expect(result).toMatchObject({ parametersError: code, contentArtifactCount: 1 });
+    }
+  });
+
+  it('con signed acepta parámetros distintos sin exigir una nueva build', async () => {
+    const published = withParameters(section);
+    const result = await loadCurrentResources(
+      http(published, signedContents, signedRules(published), bytes),
+      's',
+      'signed',
+      keyJson,
+      payload,
+      payload.version,
+      '1.0.0',
+      now,
+    );
+    expect(result.parameters?.parsed.version).toBe('AP-param-1.1.0');
+    await expect(
+      verifyRules(signedRules(withParameters({ ...section, schema: 'otro' })), published),
+    ).rejects.toThrow('AP_PARAMETERS_INVALID');
+  });
+});
+
 it('checks discovery and rejects incomplete or interrupted downloads', async () => {
   await expect(inspectResourceManifest(http(rules))).resolves.toBe('rules');
   await expect(inspectResourceManifest(http(null))).rejects.toThrow('INVALID_RESOURCE_MANIFEST');

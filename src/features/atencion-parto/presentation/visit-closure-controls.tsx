@@ -1,3 +1,9 @@
+/**
+ * Visit closure controls for the active visits list.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { StyleSheet, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import { useState } from 'react';

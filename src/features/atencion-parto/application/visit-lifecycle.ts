@@ -1,7 +1,15 @@
+/**
+ * Visit lifecycle use cases: continuity, pending close and local closure.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { VisitRepository } from './ports';
-import type { Visit } from '../domain/visit';
+import { isVisitLocked, type Visit } from '../domain/visit';
 import { laborDestination } from '../domain/partogram';
 import { activeProtocols, type ProtocolEndReason } from '../domain/protocol';
+import type { ClinicalFact } from '../domain/clinical-fact';
+import { validateDischarge } from '../domain/discharge';
 
 export type VisitClosure =
   | { readonly kind: 'not-eligible' }
@@ -9,7 +17,15 @@ export type VisitClosure =
   | { readonly kind: 'observation' }
   | { readonly kind: 'vaginal-birth'; readonly at: string }
   | { readonly kind: 'cesarean'; readonly at: string }
-  | { readonly kind: 'referral'; readonly at: string };
+  | { readonly kind: 'referral'; readonly at: string }
+  /** HU-32: egreso desde P-25 con desenlace, destino y educación; registra el hecho `egreso`. */
+  | {
+      readonly kind: 'discharge';
+      readonly outcome: string;
+      readonly at: string | null;
+      readonly destination: string | null;
+      readonly education: readonly string[];
+    };
 
 export function validPastDateTime(value: string, now: string): boolean {
   const match =
@@ -45,7 +61,7 @@ async function persistLifecycleEvent(
   eventType: string,
   patch: Partial<Visit>,
 ) {
-  if (visit.closed) throw new Error('VISIT_ALREADY_CLOSED');
+  if (isVisitLocked(visit)) throw new Error('VISIT_ALREADY_CLOSED');
   const capturedAt = now();
   const updated: Visit = {
     ...visit,
@@ -136,11 +152,21 @@ export async function closeVisitLocally(
   closure: VisitClosure,
   newId: () => string,
   now: () => string,
+  parametersVersion?: string,
 ) {
   const capturedAt = now();
-  const at = 'at' in closure ? closure.at : undefined;
+  const at = 'at' in closure && closure.at !== null ? closure.at : undefined;
   if (at !== undefined && !validPastDateTime(at, capturedAt))
     throw new Error('INVALID_CLOSURE_DATETIME');
+  if (closure.kind === 'discharge') {
+    if (visit.screen !== 'P-25') throw new Error('INVALID_DISCHARGE');
+    const problem = validateDischarge({
+      outcome: closure.outcome,
+      destination: closure.destination,
+    });
+    if (problem) throw new Error(`DISCHARGE_${problem.toUpperCase().replaceAll('-', '_')}`);
+    if (closure.outcome === 'Remisión' && !at) throw new Error('TRANSFER_TIME_REQUIRED');
+  }
   if (
     closure.kind === 'not-eligible' &&
     (visit.eligible !== false || visit.fields.emergencia_abierta === true)
@@ -148,10 +174,13 @@ export async function closeVisitLocally(
     throw new Error('INVALID_NOT_ELIGIBLE_CLOSURE');
   }
   // RF-PR.1: un protocolo activo debe terminar antes del cierre, salvo que el cierre lo termine.
+  const outcome = closure.kind === 'discharge' ? closure.outcome : null;
   const endReason: ProtocolEndReason | null =
-    closure.kind === 'referral'
+    closure.kind === 'referral' || outcome === 'Remisión'
       ? 'traslado'
-      : closure.kind === 'vaginal-birth' || closure.kind === 'cesarean'
+      : closure.kind === 'vaginal-birth' ||
+          closure.kind === 'cesarean' ||
+          outcome === 'Parto y puerperio inmediato'
         ? 'nacimiento'
         : null;
   if (activeProtocols(visit.protocols).length && !endReason)
@@ -159,7 +188,7 @@ export async function closeVisitLocally(
   const protocols = visit.protocols?.map((protocol) =>
     protocol.endedAt === null ? { ...protocol, endedAt: capturedAt, endReason } : protocol,
   );
-  const fields: Record<string, string | boolean> = {
+  const fields: Record<string, string | boolean | null> = {
     visita_cerrada: true,
     fecha_cierre: capturedAt,
     cierre_pendiente: false,
@@ -194,12 +223,45 @@ export async function closeVisitLocally(
       fields.fecha_hora_remision = closure.at;
       fields.hora_salida_traslado = closure.at;
       break;
+    case 'discharge':
+      fields.desenlace = closure.outcome;
+      fields.destino_motivo =
+        closure.outcome === 'Remisión' ? (closure.destination ?? '').trim() : null;
+      fields.educacion_entregada = closure.education.join('; ');
+      if (closure.outcome === 'Remisión' && closure.at) {
+        fields.fecha_hora_remision = closure.at;
+        fields.hora_salida_traslado = closure.at;
+      }
+      break;
   }
+  const discharge: ClinicalFact | null =
+    closure.kind === 'discharge'
+      ? {
+          id: newId(),
+          type: 'egreso',
+          clinicalAt: at ?? capturedAt,
+          recordedAt: capturedAt,
+          revision: 1,
+          value: {
+            desenlace: closure.outcome,
+            destino_motivo: fields.destino_motivo ?? null,
+            educacion: fields.educacion_entregada ?? '',
+          },
+          ...(parametersVersion ? { parametersVersion } : {}),
+        }
+      : null;
+  if (discharge) {
+    fields.hecho_id = discharge.id;
+    fields.hecho_tipo = 'egreso';
+    if (parametersVersion) fields.parametros_version = parametersVersion;
+  }
+  // HU-32 (decisión 2A): la visita queda cerrada solo al aplicar el acuse de esta operación.
   return persistLifecycleEvent(repository, visit, fields, newId, () => capturedAt, 'VISIT_CLOSED', {
-    closed: true,
+    closeConfirmation: 'pending',
     completed: true,
     closePending: false,
     ...(protocols ? { protocols } : {}),
     ...(visit.observationPrepared ? { observationPrepared: false } : {}),
+    ...(discharge ? { clinicalFacts: [...(visit.clinicalFacts ?? []), discharge] } : {}),
   });
 }

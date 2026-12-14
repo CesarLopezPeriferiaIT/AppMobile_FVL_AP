@@ -1,3 +1,9 @@
+/**
+ * Referral criteria groups and their fields.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { Capture } from './visit';
 
 export interface ReferralItem {

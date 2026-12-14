@@ -1,3 +1,9 @@
+/**
+ * Date and date-time picker field.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import {
   DateTimePickerAndroid,
   default as DateTimePicker,

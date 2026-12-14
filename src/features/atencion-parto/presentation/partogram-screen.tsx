@@ -1,3 +1,9 @@
+/**
+ * Partogram screen with takes and rectifications.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Button, Text, TextInput } from 'react-native-paper';

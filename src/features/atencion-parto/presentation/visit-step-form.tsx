@@ -1,3 +1,9 @@
+/**
+ * Form for a rule-driven visit step.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Button, Text, TextInput } from 'react-native-paper';

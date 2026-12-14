@@ -1,3 +1,9 @@
+/**
+ * DANE geographic catalog with local cache.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { CatalogRepository } from '../application/ports';
 import type { Department, Municipality } from '../domain/registration';
 

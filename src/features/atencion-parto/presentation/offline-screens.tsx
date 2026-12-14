@@ -1,3 +1,9 @@
+/**
+ * Delivery status and offline modules screens.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { useEffect, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';

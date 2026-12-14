@@ -96,6 +96,8 @@ const repository = {
   delivery: jest.fn(async () => [{ visitId: 'uuid', remaining: 1, state: 'pending' }]),
   readModuleBundle: jest.fn<Promise<string | null>, [string]>(),
   replaceModuleBundle: jest.fn(),
+  readParameterCopy: jest.fn<Promise<string | null>, [string]>(async () => null),
+  replaceParameterCopy: jest.fn(),
   list: jest.fn(async () => []),
   get: jest.fn(async () => null),
   save: jest.fn(),
@@ -401,7 +403,8 @@ it('uses an active verified permit on network loss and rejects expiry and reauth
   mockSession.mockResolvedValue({ kind: 'authorized', context: active });
   const loadResources = jest.spyOn(publications, 'loadCurrentResources').mockResolvedValue({
     ruleSetId: 'rules',
-    ruleSetVersion: 'AP-base-1.4.0',
+    ruleSetVersion: 'AP-base-1.5.0',
+    parameters: null,
     contentBundleId: 'test',
     contentVersion: '1',
     contentArtifactCount: 1,

@@ -1,6 +1,12 @@
+/**
+ * Labor use cases: assessment, latent phase, partogram takes and conduction.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { VisitRepository } from './ports';
 import { currentEntries, laborDestination, type PartogramEntry } from '../domain/partogram';
-import type { Capture, Visit } from '../domain/visit';
+import { isVisitLocked, type Capture, type Visit } from '../domain/visit';
 import { validPastDateTime } from './visit-lifecycle';
 
 export type LaborAction =
@@ -50,7 +56,7 @@ export async function advanceLabor(
   id: () => string,
   now: () => string,
 ): Promise<Visit> {
-  if (visit.closed || visit.eligible !== true || visit.fields.emergencia_abierta === true)
+  if (isVisitLocked(visit) || visit.eligible !== true || visit.fields.emergencia_abierta === true)
     throw new Error('LABOR_NOT_AVAILABLE');
   const at = now();
   const go = (screen: Visit['screen'], fields: Capture = {}) =>

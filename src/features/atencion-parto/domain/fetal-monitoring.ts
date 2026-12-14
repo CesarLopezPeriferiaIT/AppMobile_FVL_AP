@@ -1,3 +1,10 @@
+/**
+ * Provisional fetal monitoring category and reassessment window.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
+import { BUNDLED_PARAMETERS, type ClinicalParameters } from './clinical-parameters';
 import type { PartogramEntry } from './partogram';
 import { elapsedMinutes } from './protocol';
 
@@ -58,10 +65,15 @@ export const MSG_35 = 'Hipotensión materna persistente (TAS <100 mmHg): conside
 /** Ventana de reevaluación 15–30 min desde el inicio de la reanimación (V-40). */
 export type ReassessmentWindow = 'before' | 'open' | 'overdue';
 
-export function reassessmentWindow(startedAt: string, now: string): ReassessmentWindow {
+export function reassessmentWindow(
+  startedAt: string,
+  now: string,
+  params: ClinicalParameters = BUNDLED_PARAMETERS,
+): ReassessmentWindow {
   const minutes = elapsedMinutes(startedAt, now);
-  if (minutes < 15) return 'before';
-  return minutes <= 30 ? 'open' : 'overdue';
+  const [open, close] = params.reassessmentWindowMinutes;
+  if (minutes < open) return 'before';
+  return minutes <= close ? 'open' : 'overdue';
 }
 
 /** Propuesta MSG-35: dos tomas seguidas con TAS <100 desde el inicio de la reanimación. */

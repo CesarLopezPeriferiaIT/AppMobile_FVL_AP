@@ -1,3 +1,9 @@
+/**
+ * Sync loop that sends pending visit operations and applies receipts.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { VisitRepository } from './ports';
 import type { VisitOperation, VisitReceipt } from '../domain/sync-contract';
 

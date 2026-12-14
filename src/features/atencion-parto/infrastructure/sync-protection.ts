@@ -1,3 +1,9 @@
+/**
+ * Device protection profile for sync operations.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import {
   AESEncryptionKey,
   AESKeySize,

@@ -1,3 +1,9 @@
+/**
+ * Intrapartum screens: progress, second stage, fetal monitoring and protocols.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { useEffect, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
@@ -370,8 +376,13 @@ export function ExpulsiveScreen({ visit, busy, now, run }: Props) {
           <Text testID="ap-birth-recorded">
             Nacimiento registrado: {time(birth)} · Paciente: Puérpera
           </Text>
-          <Button disabled testID="ap-go-third-stage">
-            Ir a alumbramiento (próximo incremento)
+          <Button
+            mode="contained"
+            disabled={busy}
+            testID="ap-go-third-stage"
+            onPress={() => void run({ kind: 'open-placenta' })}
+          >
+            Ir a alumbramiento
           </Button>
         </>
       ) : (

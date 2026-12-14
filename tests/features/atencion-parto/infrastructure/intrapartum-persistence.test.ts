@@ -510,3 +510,69 @@ it('la detención o el expulsivo preparan la remisión desde el partograma', asy
     advanceIntrapartum(repository, visit, { kind: 'referral', origin: 'prolapso' }, id, now),
   ).rejects.toThrow('INTRAPARTUM_ACTION_NOT_AVAILABLE');
 });
+
+it('HU-32: solo el acuse de la operación de cierre cierra la visita y la retira de activas', async () => {
+  const { repository, visit } = await seeded();
+  clock = t('10:00');
+  const receiptFor = async (opId: string, version: string) => {
+    const operation = await repository.nextOperation();
+    expect(operation?.opId).toBe(opId);
+    await repository.applyReceipt({
+      opId,
+      visitId: 'visit',
+      state: 'APLICADA',
+      resultVersion: version,
+      receiptId: `r-${opId}`,
+      acknowledgedAt: t('10:05'),
+    });
+  };
+  await receiptFor('op-open', '1');
+  const pending = await closeVisitLocally(
+    repository,
+    visit,
+    { kind: 'unknown' },
+    () => 'op-close',
+    now,
+  );
+  expect(pending).toMatchObject({ closed: false, closeConfirmation: 'pending' });
+  expect(await repository.list()).toMatchObject([{ id: 'visit', closeConfirmation: 'pending' }]);
+  await expect(
+    advanceIntrapartum(repository, pending, { kind: 'open', screen: 'P-21' }, id, now),
+  ).rejects.toThrow('INTRAPARTUM_NOT_AVAILABLE');
+  await expect(
+    closeVisitLocally(repository, pending, { kind: 'unknown' }, id, now),
+  ).rejects.toThrow('VISIT_ALREADY_CLOSED');
+  await receiptFor('op-close', '2');
+  const confirmed = (await repository.get('visit'))!;
+  expect(confirmed).toMatchObject({
+    closed: true,
+    serverVersion: '2',
+    fields: { fecha_cierre_confirmado: t('10:05') },
+  });
+  expect(confirmed.closeConfirmation).toBeUndefined();
+  expect(await repository.list()).toEqual([]);
+});
+
+it('HU-32: el acuse de otra operación no confirma un cierre pendiente', async () => {
+  const { repository, visit } = await seeded();
+  const pending = await closeVisitLocally(
+    repository,
+    visit,
+    { kind: 'unknown' },
+    () => 'op-close',
+    now,
+  );
+  await repository.nextOperation();
+  await repository.applyReceipt({
+    opId: 'op-open',
+    visitId: 'visit',
+    state: 'APLICADA',
+    resultVersion: '1',
+  });
+  expect(await repository.get('visit')).toMatchObject({
+    closed: false,
+    closeConfirmation: 'pending',
+    serverVersion: '1',
+  });
+  expect(pending.closeConfirmation).toBe('pending');
+});

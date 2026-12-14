@@ -1,3 +1,11 @@
+/**
+ * Composition of the visit services for the authenticated session.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
+import { activeParameters } from './active-parameters';
+import { settleParameters } from './parameter-copy';
 import { advanceIntrapartum, type IntrapartumAction } from '../application/intrapartum';
 import { advanceLabor, type LaborAction } from '../application/partogram';
 import { digestStringAsync, CryptoDigestAlgorithm, randomUUID } from 'expo-crypto';
@@ -129,6 +137,7 @@ export async function openVisitServices(
     return db;
   });
   const repository = createVisitRepository(database, syncBinding?.requiresSnapshot, name);
+  await settleParameters(repository, context.siteId, resources);
   let active = true;
   const hasAccess = () => active && currentSubject() === owner;
   const requireAccess = () => {
@@ -347,8 +356,13 @@ export async function openVisitServices(
     },
     intrapartum: (visit: Visit, action: IntrapartumAction) => {
       requireOwnedVisit(visit);
-      return advanceIntrapartum(repository, visit, action, randomUUID, () =>
-        new Date().toISOString(),
+      return advanceIntrapartum(
+        repository,
+        visit,
+        action,
+        randomUUID,
+        () => new Date().toISOString(),
+        activeParameters(),
       ).then(afterSave);
     },
     returnToHemorrhage: (visit: Visit) => {
@@ -371,8 +385,13 @@ export async function openVisitServices(
     },
     closeVisit: (visit: Visit, closure: VisitClosure) => {
       requireOwnedVisit(visit);
-      return closeVisitLocally(repository, visit, closure, randomUUID, () =>
-        new Date().toISOString(),
+      return closeVisitLocally(
+        repository,
+        visit,
+        closure,
+        randomUUID,
+        () => new Date().toISOString(),
+        activeParameters().version,
       ).then(afterSave);
     },
     close: () => {
@@ -606,6 +625,7 @@ export const getVisitServices = createVisitPreparation({
         release.ruleSetId,
         () => new Date().toISOString(),
         release.ruleSetVersion,
+        release.parameters ?? undefined,
       ),
     };
   },

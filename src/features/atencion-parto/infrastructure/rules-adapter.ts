@@ -1,3 +1,11 @@
+/**
+ * Adapter between the clinical rules engine and the visit use cases.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
+import type { ClinicalParameters } from '../domain/clinical-parameters';
+import { activeParameters } from './active-parameters';
 import type { VisitResources } from '../application/ports';
 import type { Capture, ScreenId } from '../domain/visit';
 import { REFERRAL_FIELD_NAMES, referralCapture } from '../domain/referral-criteria';
@@ -117,11 +125,13 @@ export function createRulesAdapter(
   ruleSetId: string,
   now: () => string,
   verifiedEngineVersion = ruleSetId,
+  parameters?: { readonly parsed: ClinicalParameters; readonly source: Record<string, unknown> },
 ): VisitResources {
   if (verifiedEngineVersion !== engine.configuracion.version)
     throw new Error('RULE_VERSION_UNAVAILABLE');
   return {
     ruleSetId,
+    ...(parameters ? { parameters: parameters.parsed, parametersSource: parameters.source } : {}),
     evaluate(screen, fields) {
       if (
         screen === 'P-07' &&
@@ -274,7 +284,13 @@ export function createRulesAdapter(
             ? { dilatacion_no_evaluada_por_sangrado: true }
             : {}),
         },
-        provenance: { evaluatedAt, ruleIds: decision.reglasDisparadas },
+        // HU-34: cada decisión guarda la versión del motor y de los parámetros activos.
+        provenance: {
+          evaluatedAt,
+          ruleIds: decision.reglasDisparadas,
+          engineVersion: configuration.version,
+          parametersVersion: activeParameters().version,
+        },
       };
     },
   };

@@ -1,3 +1,9 @@
+/**
+ * Accessible clinical checkbox and checkbox group.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Checkbox, Text } from 'react-native-paper';

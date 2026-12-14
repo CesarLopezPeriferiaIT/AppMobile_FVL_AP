@@ -1,3 +1,9 @@
+/**
+ * Visit entity, screens, captures and lock state.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { ClinicalFact } from './clinical-fact';
 import type { Partogram } from './partogram';
 import type { Protocol } from './protocol';
@@ -19,6 +25,8 @@ export type ScreenId =
   | 'P-20'
   | 'P-21'
   | 'P-22'
+  | 'P-23'
+  | 'P-24'
   | 'P-25';
 export type Capture = Readonly<Record<string, string | number | boolean | null>>;
 export interface Visit {
@@ -39,6 +47,8 @@ export interface Visit {
   readonly alerts?: readonly string[];
   readonly guidance?: readonly string[];
   readonly closePending?: boolean;
+  /** HU-32: cierre confirmado localmente, a la espera del acuse del servidor (D-05). */
+  readonly closeConfirmation?: 'pending';
   readonly observationPrepared?: boolean;
   readonly partogram?: Partogram;
   readonly clinicalFacts?: readonly ClinicalFact[];
@@ -53,3 +63,7 @@ export function laborPhase(dilatacion: unknown, birthAt?: unknown): string {
   if (dilatacion === 10) return 'Expulsivo';
   return 'Fase por definir';
 }
+
+/** Una visita cerrada o con cierre pendiente de confirmación no admite capturas. */
+export const isVisitLocked = (visit: Pick<Visit, 'closed' | 'closeConfirmation'>) =>
+  visit.closed || visit.closeConfirmation === 'pending';

@@ -1,3 +1,9 @@
+/**
+ * Brand color palette and header gradient of the app.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { designTokens } from './design-tokens';
 
 const { brand, semantic } = designTokens;

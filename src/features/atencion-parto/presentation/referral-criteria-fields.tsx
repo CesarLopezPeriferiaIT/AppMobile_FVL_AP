@@ -1,3 +1,9 @@
+/**
+ * Referral criteria form fields.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Icon, Text } from 'react-native-paper';

@@ -1,3 +1,10 @@
+/**
+ * User messages for visit access errors.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
+
 const messages: Readonly<Record<string, string>> = {
   AP_REAUTH_REQUIRED: 'Vuelve a iniciar sesión para acceder a Atención al Parto.',
   AP_OFFLINE_PERMIT_INVALID:

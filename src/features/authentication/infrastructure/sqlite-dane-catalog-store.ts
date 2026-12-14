@@ -1,3 +1,9 @@
+/**
+ * SQLite store for the cached DANE catalog.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 import type { DaneCatalog, DaneCatalogStore } from './cached-dane-catalog';
 

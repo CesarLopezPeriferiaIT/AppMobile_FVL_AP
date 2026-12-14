@@ -1,5 +1,13 @@
+/**
+ * Use case that downloads and verifies the offline clinical modules.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import {
   parseOfflineModule,
+  parsePadrinoDirectory,
+  type PadrinoDirectory,
   type OfflineModuleBundle,
   type OfflineModule,
 } from '../domain/offline-module';
@@ -50,6 +58,7 @@ export async function prepareOfflineModules<T extends Artifact>(
   const modules: OfflineModule[] = [];
   const images: { contentId: string; uri: string }[] = [];
   const ids = new Set<string>();
+  let directory: PadrinoDirectory | null = null;
   let total = 0;
   const loadBounded = async (item: T) => {
     const bytes = await load(item);
@@ -61,12 +70,14 @@ export async function prepareOfflineModules<T extends Artifact>(
     if (ids.has(item.contentId)) throw new Error('AP_MODULE_INVALID');
     ids.add(item.contentId);
     if (item.mediaType === 'application/json') {
-      const module = parseOfflineModule(
-        decodeJson(await loadBounded(item)),
-        item.contentId,
-        item.version,
-      );
+      const value = decodeJson(await loadBounded(item));
+      const module = parseOfflineModule(value, item.contentId, item.version);
       if (module) modules.push(module);
+      const entry = parsePadrinoDirectory(value, item.contentId, item.version);
+      if (entry) {
+        if (directory) throw new Error('AP_MODULE_INVALID');
+        directory = entry;
+      }
     }
   }
   if (!modules.length) throw new Error('AP_MODULES_MISSING');
@@ -89,5 +100,14 @@ export async function prepareOfflineModules<T extends Artifact>(
   const verifiedAt = now();
   if (!Number.isFinite(validUntil) || verifiedAt >= validUntil)
     throw new Error('AP_CONTENTS_OUTSIDE_VALIDITY');
-  return { scope, policy, version: manifest.version, verifiedAt, validUntil, modules, images };
+  return {
+    scope,
+    policy,
+    version: manifest.version,
+    verifiedAt,
+    validUntil,
+    modules,
+    images,
+    ...(directory ? { directory } : {}),
+  };
 }

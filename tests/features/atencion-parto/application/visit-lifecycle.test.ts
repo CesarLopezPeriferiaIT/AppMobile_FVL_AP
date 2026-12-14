@@ -43,7 +43,13 @@ it('records known birth, cesarean and referral times and closes with a pending s
     () => now,
   );
 
-  expect(closed).toMatchObject({ closed: true, completed: true, closePending: false, revision: 3 });
+  expect(closed).toMatchObject({
+    closed: false,
+    closeConfirmation: 'pending',
+    completed: true,
+    closePending: false,
+    revision: 3,
+  });
   expect(closed.fields).toMatchObject({
     desenlace: 'Parto y puerperio inmediato',
     tipo_resolucion: 'Cesárea',
@@ -61,7 +67,7 @@ it('records known birth, cesarean and referral times and closes with a pending s
   ]) {
     const next = repository();
     const result = await closeVisitLocally(next.value, visit, closure, () => 'next-op', () => now);
-    expect(result.closed).toBe(true);
+    expect(result).toMatchObject({ closed: false, closeConfirmation: 'pending' });
     if (closure.kind === 'vaginal-birth') {
       expect(result.fields).toMatchObject({ tipo_paciente: 'Puérpera', fecha_hora_nacimiento: closure.at });
     }
@@ -77,7 +83,10 @@ it('closes a noneligible visit only when there is no open emergency', async () =
     () => 'not-eligible-op',
     () => now,
   );
-  expect(notEligible).toMatchObject({ closed: true, fields: { desenlace: 'No elegible' } });
+  expect(notEligible).toMatchObject({
+    closeConfirmation: 'pending',
+    fields: { desenlace: 'No elegible' },
+  });
   expect(repo.save.mock.calls[0]?.[1].payload.eventType).toBe('VISIT_CLOSED');
 
   await expect(markVisitClosePending(

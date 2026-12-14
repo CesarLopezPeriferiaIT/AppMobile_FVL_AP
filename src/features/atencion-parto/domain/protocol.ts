@@ -1,7 +1,11 @@
 /**
- * Protocolos de emergencia activos (HU-27 reanimación fetal, HU-28 prolapso de cordón).
- * No bloquean otras capturas; cerrar la visita exige registrar cómo terminó cada uno.
+ * Emergency protocol entities and their lifecycle.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
  */
+// Protocolos de emergencia activos (HU-27 reanimación fetal, HU-28 prolapso de cordón).
+// No bloquean otras capturas; cerrar la visita exige registrar cómo terminó cada uno.
 export type ProtocolType = 'reanimacion_fetal' | 'prolapso';
 export type ProtocolEndReason =
   'fallo_no' | 'descarte' | 'traslado' | 'nacimiento' | 'parto_inmediato';

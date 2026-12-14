@@ -46,7 +46,7 @@ afterEach(async () => {
 });
 
 const now = () => '2026-12-09T15:00:00Z';
-const rules = createRulesAdapter('AP-base-1.4.0', now);
+const rules = createRulesAdapter('AP-base-1.5.0', now);
 const base: Capture = {
   elegibilidad: 'Elegible',
   eg_semanas: 38,
@@ -150,7 +150,7 @@ it('HU-11 prepares referral without closing and requires an explicit confirmatio
     episodeId: 'episode',
     subject: 'test',
     siteId: 'context',
-    ruleSetId: 'AP-base-1.4.0',
+    ruleSetId: 'AP-base-1.5.0',
     openedAt: now(),
     updatedAt: now(),
     screen: 'P-09',
@@ -202,9 +202,33 @@ it('HU-11 prepares referral without closing and requires an explicit confirmatio
   await render(<VisitScreen open={open} />);
   await screen.findByTestId('ap-transfer-preparation-screen');
   await chooseTime('ap-transfer-time', new Date(2026, 11, 8, 8, 30));
+  // HU-32: la remisión exige destino y motivo, y el cierre pide confirmación (MSG-33).
   await fireEvent.press(screen.getByTestId('ap-confirm-transfer'));
+  expect(screen.getByTestId('ap-discharge-error')).toHaveTextContent(
+    'Complete este campo para continuar.',
+  );
+  await fireEvent.changeText(screen.getByTestId('ap-destination'), 'HUV · hemorragia anteparto');
+  await fireEvent.press(screen.getByTestId('ap-education-Signos de alarma'));
+  await fireEvent.press(screen.getByTestId('ap-confirm-transfer'));
+  expect(screen.getByTestId('ap-msg-33')).toHaveTextContent(
+    /^¿Cerrar la visita con desenlace Remisión\?/,
+  );
+  await fireEvent.press(screen.getByTestId('ap-cancel-close'));
+  expect(close).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId('ap-confirm-transfer'));
+  await fireEvent.press(screen.getByTestId('ap-confirm-close'));
   expect(close).toHaveBeenCalledTimes(1);
-  expect(visit).toMatchObject({ closed: true, fields: { desenlace: 'Remisión' } });
+  expect(visit).toMatchObject({
+    closed: false,
+    closeConfirmation: 'pending',
+    fields: {
+      desenlace: 'Remisión',
+      destino_motivo: 'HUV · hemorragia anteparto',
+      educacion_entregada: 'Signos de alarma',
+    },
+  });
+  expect(visit.clinicalFacts?.at(-1)).toMatchObject({ type: 'egreso' });
+  expect(screen.getByTestId('ap-close-pending-confirmation')).toBeTruthy();
   expect(visit.fields.hora_salida_traslado).toBe(visit.fields.fecha_hora_remision);
   expect(screen.queryByTestId('ap-emergency-close-referral')).toBeNull();
   expect(screen.queryByTestId('ap-open-transfer-preparation')).toBeNull();
@@ -221,7 +245,7 @@ it.each(['P-09', 'P-22'] as const)(
       episodeId: 'episode',
       subject: 'test',
       siteId: 'context',
-      ruleSetId: 'AP-base-1.4.0',
+      ruleSetId: 'AP-base-1.5.0',
       openedAt: now(),
       updatedAt: now(),
       screen: screenId,
@@ -239,7 +263,7 @@ it.each(['P-09', 'P-22'] as const)(
         closeVisit,
       }) as unknown as VisitServices;
     await render(<VisitScreen open={open} />);
-    await screen.findByText('Cierre guardado en este dispositivo. Pendiente de sincronizar.');
+    await screen.findByText('Cierre confirmado por el servidor.');
     expect(screen.queryByTestId('ap-emergency-close-referral')).toBeNull();
     expect(screen.queryByTestId('ap-emergency-referral-time')).toBeNull();
     expect(
@@ -258,7 +282,7 @@ it('offers Inicio without closing the saved visit', async () => {
     episodeId: 'episode',
     subject: 'test',
     siteId: 'context',
-    ruleSetId: 'AP-base-1.4.0',
+    ruleSetId: 'AP-base-1.5.0',
     openedAt: now(),
     updatedAt: now(),
     screen: 'P-09',
@@ -291,7 +315,7 @@ it('asks before discarding unsaved fields when returning home', async () => {
     episodeId: 'episode',
     subject: 'test',
     siteId: 'context',
-    ruleSetId: 'AP-base-1.4.0',
+    ruleSetId: 'AP-base-1.5.0',
     openedAt: now(),
     updatedAt: now(),
     screen: 'P-05',
@@ -329,7 +353,7 @@ it('opens the partogram from ordinary classification with the saved professional
     episodeId: 'episode',
     subject: 'test',
     siteId: 'context',
-    ruleSetId: 'AP-base-1.4.0',
+    ruleSetId: 'AP-base-1.5.0',
     openedAt: now(),
     updatedAt: now(),
     screen: 'P-07',

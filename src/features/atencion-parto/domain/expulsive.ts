@@ -1,4 +1,11 @@
+/**
+ * Second stage of labor rules: parity, proposed start and time limit.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { latestFact, type ClinicalFact } from './clinical-fact';
+import { BUNDLED_PARAMETERS, type ClinicalParameters } from './clinical-parameters';
 import type { PartogramEntry } from './partogram';
 import { elapsedMinutes } from './protocol';
 import type { Capture } from './visit';
@@ -13,10 +20,8 @@ export function parityOf(fields: Capture): Parity | null {
   return fields.paridad === 'Nulípara' || fields.paridad === 'Multípara' ? fields.paridad : null;
 }
 
-export const EXPULSIVE_LIMIT_MINUTES: Readonly<Record<Parity, number>> = {
-  Nulípara: 180,
-  Multípara: 120,
-};
+export const EXPULSIVE_LIMIT_MINUTES: Readonly<Record<Parity, number>> =
+  BUNDLED_PARAMETERS.expulsiveLimitMinutes;
 
 /** Hora propuesta: primera toma vigente con 10 cm (con tacto o de la apertura). */
 export function proposedExpulsiveStart(entries: readonly PartogramEntry[]): string | null {
@@ -50,13 +55,14 @@ export function expulsiveStatus(
   facts: readonly ClinicalFact[] | undefined,
   fields: Capture,
   now: string,
+  params: ClinicalParameters = BUNDLED_PARAMETERS,
 ): ExpulsiveStatus {
   const startAt = expulsiveStart(entries, facts);
   if (!startAt) return { kind: 'no-start' };
   const minutes = elapsedMinutes(startAt, now);
   const parity = parityOf(fields);
   if (!parity) return { kind: 'no-parity', startAt, minutes };
-  const limitMinutes = EXPULSIVE_LIMIT_MINUTES[parity];
+  const limitMinutes = params.expulsiveLimitMinutes[parity];
   return {
     kind: minutes > limitMinutes ? 'exceeded' : 'on-time',
     parity,

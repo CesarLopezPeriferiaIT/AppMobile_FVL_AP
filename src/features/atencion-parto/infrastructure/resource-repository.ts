@@ -1,8 +1,17 @@
+/**
+ * Download and verification of the current rules and content resources.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { isAxiosError, type AxiosInstance } from 'axios';
 import { isRecord, isNonBlankString } from '../../../core/network/api-envelope';
 import {
   parseTrustedResourceKeys,
   verifyContentArtifact,
+  extractPublishedParameters,
+  publishedParameters,
+  type PublishedParameters,
   verifyContentBundle,
   verifyRuleSetPackage,
   type RuleSetReference,
@@ -164,6 +173,7 @@ export async function loadVerifiedCurrentResources(
   return {
     ruleSetId: rules.ruleSetId,
     ruleSetVersion: rules.version,
+    parameters: publishedParameters(rules.payload.parametros),
     contentBundleId: contents.bundleId,
     contentVersion: contents.version,
     contentArtifactCount: contents.items.length,
@@ -199,6 +209,24 @@ export async function loadCurrentResources(
 
   const current = await inspectCurrentResources(http, siteId, now);
   const reference = current.rules as unknown as RuleSetReference;
+  // HU-34 (FD Q1B): parámetros publicados verificados por huella; un fallo conserva los vigentes.
+  let parameters: PublishedParameters | null = null;
+  let parametersError: string | null = null;
+  try {
+    parameters = await extractPublishedParameters(
+      await readPackage(
+        http,
+        `/ap/rule-sets/${encodeURIComponent(reference.ruleSetId)}`,
+        siteId,
+        'RULES',
+      ),
+      reference,
+      siteId,
+    );
+  } catch (error) {
+    parametersError =
+      error instanceof Error ? error.message.split(':')[0]! : 'AP_PARAMETERS_INVALID';
+  }
   const contents = await verifyContentBundle(
     current.contents,
     siteId,
@@ -228,6 +256,8 @@ export async function loadCurrentResources(
   return {
     ruleSetId: reference.ruleSetId,
     ruleSetVersion: bundledEngineVersion,
+    parameters,
+    ...(parametersError ? { parametersError } : {}),
     contentBundleId: contents.bundleId,
     contentVersion: contents.version,
     contentArtifactCount: contents.items.length,

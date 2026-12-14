@@ -1,3 +1,9 @@
+/**
+ * Municipality options for the selected department.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { Department, Municipality } from '../../authentication/domain/registration';
 import type { SelectOption } from '../../authentication/presentation/components/select-options-sheet';
 

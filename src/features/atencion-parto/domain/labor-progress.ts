@@ -1,4 +1,11 @@
+/**
+ * Labor progress per centimeter and arrest of the active phase.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import { latestFact, type ClinicalFact } from './clinical-fact';
+import { BUNDLED_PARAMETERS, type ClinicalParameters } from './clinical-parameters';
 import type { PartogramEntry } from './partogram';
 import { elapsedMinutes } from './protocol';
 
@@ -8,14 +15,8 @@ import { elapsedMinutes } from './protocol';
  * Los tiempos se cuentan en minutos completos desde la hora clínica (decisión Q1A).
  */
 
-/** Máximo por centímetro en minutos, flujograma FL-FA02 (V-19). */
-export const MAX_MINUTES_BY_CM: Readonly<Record<number, number>> = {
-  5: 360,
-  6: 300,
-  7: 180,
-  8: 150,
-  9: 120,
-};
+/** Máximo por centímetro en minutos (FL-FA02, V-19), desde los parámetros versionados (HU-34). */
+export const MAX_MINUTES_BY_CM = BUNDLED_PARAMETERS.progressMaxMinutesByCm;
 
 const dilationOf = (entry: PartogramEntry): number | null => {
   const value = entry.fields.dilatacion;
@@ -58,9 +59,13 @@ export type ProgressStatus =
       readonly maxMinutes: number;
     };
 
-export function laborProgress(entries: readonly PartogramEntry[], now: string): ProgressStatus {
+export function laborProgress(
+  entries: readonly PartogramEntry[],
+  now: string,
+  params: ClinicalParameters = BUNDLED_PARAMETERS,
+): ProgressStatus {
   const anchor = dilationAnchor(entries, now);
-  const maxMinutes = anchor ? MAX_MINUTES_BY_CM[anchor.dilation] : undefined;
+  const maxMinutes = anchor ? params.progressMaxMinutesByCm[anchor.dilation] : undefined;
   if (!anchor || maxMinutes === undefined)
     return { kind: 'not-applicable', dilation: anchor?.dilation ?? null };
   return {
@@ -102,19 +107,21 @@ export function arrestOfActivePhase(
   facts: readonly ClinicalFact[] | undefined,
   now: string,
   membranesAtOpening?: unknown,
+  params: ClinicalParameters = BUNDLED_PARAMETERS,
 ): ArrestResult {
+  const { dinamica, oxitocina } = params.arrestMinutes;
   const anchor = dilationAnchor(entries, now);
   const membranes = latestValue(entries, 'membranas') ?? membranesAtOpening ?? null;
   if (!anchor || anchor.dilation < 6 || anchor.dilation === 10) return { kind: 'no' };
   if (membranes === 'Íntegras') return { kind: 'no' };
   if (membranes !== 'Rotas') return { kind: 'insufficient-data' };
   const adequate = latestFact(facts, 'dinamica_adecuada')?.value.adecuada;
-  if (adequate === true && anchor.minutes >= 240)
+  if (adequate === true && anchor.minutes >= dinamica)
     return { kind: 'yes', branch: 'dinamica', minutes: anchor.minutes };
   const oxytocin = latestValue(entries, 'infusion_uterotonica_activa') === true;
-  if (oxytocin && anchor.minutes > 360)
+  if (oxytocin && anchor.minutes > oxitocina)
     return { kind: 'yes', branch: 'oxitocina', minutes: anchor.minutes };
-  if (oxytocin && anchor.minutes === 360)
+  if (oxytocin && anchor.minutes === oxitocina)
     return { kind: 'pending', reason: 'oxitocina-6h-exactas' };
   if (adequate !== true && adequate !== false && !oxytocin) return { kind: 'insufficient-data' };
   return { kind: 'no' };

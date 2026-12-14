@@ -1,3 +1,9 @@
+/**
+ * SQLite migrations of the visit database.
+ *
+ * @author Jhon E. Perez Y.
+ * @version 1.0.0
+ */
 import type { Migration } from '../../offline/infrastructure/migrations';
 
 // HU17–22 and offline builds both shipped a version 4. Keep the partogram

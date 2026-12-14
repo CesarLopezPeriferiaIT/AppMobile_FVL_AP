@@ -40,7 +40,7 @@ jest.mock('../../../../src/features/authentication/infrastructure/auth-services'
 
 // Local integration only: real forms, motor and SQLite; no native encryption or institutional identity.
 const now = () => '2026-12-03T12:00:00Z';
-const rules = createRulesAdapter('AP-base-1.4.0', now);
+const rules = createRulesAdapter('AP-base-1.5.0', now);
 const eligible = {
   eg_semanas: 38,
   eg_dias: 2,
@@ -339,9 +339,11 @@ it.each(['classification', 'referral', 'prolapse', 'double positive'] as const)(
           now,
         );
         await reopen();
+        // HU-32 (2A): cerrada solo con el acuse; hasta entonces, cierre pendiente.
         expect(visit).toMatchObject({
           screen: 'P-25',
-          closed: true,
+          closed: false,
+          closeConfirmation: 'pending',
           fields: { desenlace: 'Remisión' },
         });
       } else if (pathType === 'prolapse') {
@@ -448,9 +450,16 @@ it('HU-03 persists a pending closure across SQLite reopen and closes locally as 
       () => 'closure-final-op',
       now,
     );
-    expect(closed).toMatchObject({ closed: true, closePending: false });
+    expect(closed).toMatchObject({
+      closed: false,
+      closeConfirmation: 'pending',
+      closePending: false,
+    });
     expect(closed.fields).toMatchObject({ desenlace: 'Se desconoce', visita_cerrada: true });
-    expect(await connection.repository.list()).toEqual([]);
+    // Sigue en activas con «Cierre pendiente de confirmación» hasta el acuse (HU-32, 2A).
+    expect(await connection.repository.list()).toMatchObject([
+      { id: closed.id, closeConfirmation: 'pending' },
+    ]);
     expect(
       connection.sqlite.prepare('SELECT COUNT(*) AS count FROM ap_operation').get(),
     ).toMatchObject({ count: 3 });
@@ -502,7 +511,7 @@ it('HU-01 closes a noneligible intake as No elegible and excludes it from active
       now,
     );
     expect(closed.fields.desenlace).toBe('No elegible');
-    expect(await connection.repository.list()).toEqual([]);
+    expect(await connection.repository.list()).toMatchObject([{ closeConfirmation: 'pending' }]);
   } finally {
     await connection.repository.close();
     rmSync(dir, { recursive: true });
@@ -884,7 +893,8 @@ it.each(['observation', 'latent'] as const)(
         await closeVisitLocally(connection.repository, visit, { kind: 'observation' }, id, now);
         await reopen();
         expect(visit).toMatchObject({
-          closed: true,
+          closed: false,
+          closeConfirmation: 'pending',
           observationPrepared: false,
           fields: { desenlace: 'Observación o alta con signos de alarma' },
         });
@@ -904,7 +914,8 @@ it.each(['observation', 'latent'] as const)(
         expect(visit.fields.trabajo_parto_confirmado).toBeNull();
       }
       expect(await connection.repository.delivery()).toMatchObject([
-        { state: 'pending', remaining: sequence, closed: route === 'observation' },
+        // El cierre se confirma con el acuse: la fila sigue abierta mientras haya pendientes.
+        { state: 'pending', remaining: sequence, closed: false },
       ]);
     } finally {
       await connection.repository.close();
