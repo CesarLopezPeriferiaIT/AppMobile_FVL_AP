@@ -45,4 +45,16 @@ export const visitMigrations: readonly Migration[] = [
       'CREATE TABLE IF NOT EXISTS ap_module_copy (site_id TEXT PRIMARY KEY, body TEXT NOT NULL)',
     ],
   },
+  {
+    // HU-23 a HU-28: hechos clínicos con revisiones y protocolos de emergencia.
+    // El índice parcial impide dos protocolos activos del mismo tipo en una visita.
+    version: 6,
+    name: 'ap-clinical-facts-and-protocols',
+    statements: [
+      'CREATE TABLE IF NOT EXISTS ap_clinical_fact (visit_id TEXT NOT NULL REFERENCES ap_visit(id), id TEXT NOT NULL, revision INTEGER NOT NULL, clinical_at_ms INTEGER NOT NULL, type TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (visit_id, id, revision))',
+      'CREATE INDEX IF NOT EXISTS ap_clinical_fact_order ON ap_clinical_fact(visit_id, clinical_at_ms, id, revision)',
+      'CREATE TABLE IF NOT EXISTS ap_protocol (visit_id TEXT NOT NULL REFERENCES ap_visit(id), id TEXT NOT NULL, type TEXT NOT NULL, started_at_ms INTEGER NOT NULL, ended_at_ms INTEGER, end_reason TEXT, body TEXT NOT NULL, PRIMARY KEY (visit_id, id))',
+      'CREATE UNIQUE INDEX IF NOT EXISTS ap_protocol_one_active ON ap_protocol(visit_id, type) WHERE ended_at_ms IS NULL',
+    ],
+  },
 ];

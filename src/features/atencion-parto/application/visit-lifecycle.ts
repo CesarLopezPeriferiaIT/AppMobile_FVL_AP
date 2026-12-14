@@ -1,6 +1,7 @@
 import type { VisitRepository } from './ports';
 import type { Visit } from '../domain/visit';
 import { laborDestination } from '../domain/partogram';
+import { activeProtocols, type ProtocolEndReason } from '../domain/protocol';
 
 export type VisitClosure =
   | { readonly kind: 'not-eligible' }
@@ -146,6 +147,18 @@ export async function closeVisitLocally(
   ) {
     throw new Error('INVALID_NOT_ELIGIBLE_CLOSURE');
   }
+  // RF-PR.1: un protocolo activo debe terminar antes del cierre, salvo que el cierre lo termine.
+  const endReason: ProtocolEndReason | null =
+    closure.kind === 'referral'
+      ? 'traslado'
+      : closure.kind === 'vaginal-birth' || closure.kind === 'cesarean'
+        ? 'nacimiento'
+        : null;
+  if (activeProtocols(visit.protocols).length && !endReason)
+    throw new Error('ACTIVE_PROTOCOL_UNRESOLVED');
+  const protocols = visit.protocols?.map((protocol) =>
+    protocol.endedAt === null ? { ...protocol, endedAt: capturedAt, endReason } : protocol,
+  );
   const fields: Record<string, string | boolean> = {
     visita_cerrada: true,
     fecha_cierre: capturedAt,
@@ -186,6 +199,7 @@ export async function closeVisitLocally(
     closed: true,
     completed: true,
     closePending: false,
+    ...(protocols ? { protocols } : {}),
     ...(visit.observationPrepared ? { observationPrepared: false } : {}),
   });
 }

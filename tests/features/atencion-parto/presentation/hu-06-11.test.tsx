@@ -46,7 +46,7 @@ afterEach(async () => {
 });
 
 const now = () => '2026-12-09T15:00:00Z';
-const rules = createRulesAdapter('AP-base-1.3.0', now);
+const rules = createRulesAdapter('AP-base-1.4.0', now);
 const base: Capture = {
   elegibilidad: 'Elegible',
   eg_semanas: 38,
@@ -150,7 +150,7 @@ it('HU-11 prepares referral without closing and requires an explicit confirmatio
     episodeId: 'episode',
     subject: 'test',
     siteId: 'context',
-    ruleSetId: 'AP-base-1.3.0',
+    ruleSetId: 'AP-base-1.4.0',
     openedAt: now(),
     updatedAt: now(),
     screen: 'P-09',
@@ -221,7 +221,7 @@ it.each(['P-09', 'P-22'] as const)(
       episodeId: 'episode',
       subject: 'test',
       siteId: 'context',
-      ruleSetId: 'AP-base-1.3.0',
+      ruleSetId: 'AP-base-1.4.0',
       openedAt: now(),
       updatedAt: now(),
       screen: screenId,
@@ -258,7 +258,7 @@ it('offers Inicio without closing the saved visit', async () => {
     episodeId: 'episode',
     subject: 'test',
     siteId: 'context',
-    ruleSetId: 'AP-base-1.3.0',
+    ruleSetId: 'AP-base-1.4.0',
     openedAt: now(),
     updatedAt: now(),
     screen: 'P-09',
@@ -291,7 +291,7 @@ it('asks before discarding unsaved fields when returning home', async () => {
     episodeId: 'episode',
     subject: 'test',
     siteId: 'context',
-    ruleSetId: 'AP-base-1.3.0',
+    ruleSetId: 'AP-base-1.4.0',
     openedAt: now(),
     updatedAt: now(),
     screen: 'P-05',
@@ -329,7 +329,7 @@ it('opens the partogram from ordinary classification with the saved professional
     episodeId: 'episode',
     subject: 'test',
     siteId: 'context',
-    ruleSetId: 'AP-base-1.3.0',
+    ruleSetId: 'AP-base-1.4.0',
     openedAt: now(),
     updatedAt: now(),
     screen: 'P-07',

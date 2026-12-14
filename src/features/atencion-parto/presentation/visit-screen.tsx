@@ -1,5 +1,14 @@
 import { LaborReview } from './labor-review';
 import { PartogramScreen } from './partogram-screen';
+import {
+  ExpulsiveScreen,
+  MonitoringScreen,
+  ProgressPanel,
+  ProlapseScreen,
+  ProtocolBanner,
+  useClinicalNow,
+} from './intrapartum-screens';
+import type { IntrapartumAction } from '../application/intrapartum';
 import type { LaborAction } from '../application/partogram';
 import { laborDestination } from '../domain/partogram';
 import { useEffect, useRef, useState } from 'react';
@@ -77,6 +86,7 @@ export function VisitScreen({
   const [visit, setVisit] = useState<Visit | null>(null);
   const [reviewScreen, setReviewScreen] = useState<ScreenId | null>(null);
   const [allowExit, setAllowExit] = useState(false);
+  const clinicalNow = useClinicalNow();
   const scroll = useRef<ScrollViewInstance>(null);
   const [message, setMessage] = useState('Preparando la visita…');
   const [busy, setBusy] = useState(false);
@@ -252,6 +262,35 @@ export function VisitScreen({
     }
   }
 
+  async function runIntrapartum(action: IntrapartumAction): Promise<boolean> {
+    const owner = services.current;
+    if (!visit || !owner || saving.current) return false;
+    saving.current = true;
+    setBusy(true);
+    try {
+      const next = await owner.intrapartum(visit, action);
+      if (services.current !== owner) return false;
+      setVisit(next);
+      setReviewScreen(null);
+      if (visit.screen !== next.screen) scroll.current?.scrollTo({ y: 0, animated: true });
+      setMessage('Guardado en este dispositivo. Pendiente de sincronizar.');
+      return true;
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      setMessage(
+        code === 'BIRTH_TIME_REQUIRED'
+          ? 'Complete este campo para continuar.'
+          : code === 'INVALID_FACT_TIME' || code === 'INVALID_BIRTH_TIME'
+            ? 'La fecha no puede ser posterior a hoy.'
+            : 'No se pudo guardar el cambio. Conserva los datos y reintenta.',
+      );
+      return false;
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
   async function prepareTransfer() {
     if (!visit || busy || reviewScreen) return;
     await saveStep(initialFor('P-09'), 'P-09', true);
@@ -262,7 +301,8 @@ export function VisitScreen({
     visit?.screen === 'P-06' &&
     visit.fields.sangrado_tamizaje === true &&
     visit.fields.prolapso_tamizaje === true;
-  const extendedLabor = visit && ['P-14', 'P-15', 'P-16', 'P-17', 'P-18'].includes(visit.screen);
+  const extendedLabor =
+    visit && ['P-14', 'P-15', 'P-16', 'P-17', 'P-18', 'P-20', 'P-21'].includes(visit.screen);
   const emergencyScreen =
     visit?.screen === 'P-09' || visit?.screen === 'P-22' || visit?.screen === 'P-25';
   const noEligible =
@@ -319,7 +359,10 @@ export function VisitScreen({
     saving.current = true;
     setBusy(true);
     try {
-      const updated = await owner.returnToHemorrhage(visit);
+      const updated =
+        typeof visit.fields.origen_remision === 'string'
+          ? await owner.intrapartum(visit, { kind: 'return-from-referral' })
+          : await owner.returnToHemorrhage(visit);
       if (services.current === owner) setVisit(updated);
     } catch {
       if (services.current === owner) setMessage('No se pudo volver al protocolo. Reintente.');
@@ -445,6 +488,22 @@ export function VisitScreen({
           alterar las respuestas.
         </Text>
       ) : null}
+      {visit && !reviewing && !transferPreparation ? (
+        <ProtocolBanner
+          visit={visit}
+          now={clinicalNow}
+          busy={busy}
+          onOpen={(type) => {
+            if (type === 'reanimacion_fetal' && visit.screen !== 'P-21')
+              void runIntrapartum({ kind: 'open', screen: 'P-21' });
+            else scroll.current?.scrollTo({ y: 0, animated: true });
+          }}
+          onTransfer={() => void runIntrapartum({ kind: 'referral', origin: 'protocolo' })}
+        />
+      ) : null}
+      {visit?.screen === 'P-22' && !visit.closed && !reviewing && !transferPreparation ? (
+        <ProlapseScreen visit={visit} busy={busy} now={clinicalNow} run={runIntrapartum} />
+      ) : null}
       {visit?.screen === 'P-09' && !visit.closed && !reviewing && !transferPreparation ? (
         <View style={styles.resultCard} accessibilityLabel="Protocolo de hemorragia anteparto">
           <Text style={styles.progressTitle} accessibilityRole="header">
@@ -472,6 +531,7 @@ export function VisitScreen({
         !extendedLabor &&
         !transferPreparation &&
         !visit.completed &&
+        !(visit.screen === 'P-22' && !reviewing) &&
         !bothEmergenciesPositive && (
           <View
             style={reviewing ? styles.hidden : undefined}
@@ -616,7 +676,14 @@ export function VisitScreen({
         extendedLabor &&
         !visit.closed &&
         (visit.screen === 'P-18' ? (
-          <PartogramScreen visit={visit} busy={busy} run={runLabor} onDirty={setPartogramDirty} />
+          <>
+            <PartogramScreen visit={visit} busy={busy} run={runLabor} onDirty={setPartogramDirty} />
+            <ProgressPanel visit={visit} busy={busy} now={clinicalNow} run={runIntrapartum} />
+          </>
+        ) : visit.screen === 'P-20' ? (
+          <ExpulsiveScreen visit={visit} busy={busy} now={clinicalNow} run={runIntrapartum} />
+        ) : visit.screen === 'P-21' ? (
+          <MonitoringScreen visit={visit} busy={busy} now={clinicalNow} run={runIntrapartum} />
         ) : (
           <LaborReview
             key={visit.screen}

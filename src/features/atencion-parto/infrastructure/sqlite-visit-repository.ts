@@ -1,4 +1,6 @@
+import type { ClinicalFact } from '../domain/clinical-fact';
 import type { PartogramEntry } from '../domain/partogram';
+import type { Protocol } from '../domain/protocol';
 import type { SqlDatabase } from '../../offline/infrastructure/sql-database';
 import type { VisitRepository } from '../application/ports';
 import type { Visit } from '../domain/visit';
@@ -115,16 +117,97 @@ export function createVisitRepository(
       },
     };
   };
+  // Una partición sin la migración 6 (por ejemplo, una base heredada) no tiene estas tablas.
+  let clinicalTables: Promise<boolean> | null = null;
+  const hasClinicalTables = () =>
+    (clinicalTables ??= database
+      .first<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('ap_clinical_fact', 'ap_protocol')",
+      )
+      .then((row) => Number(row?.n) === 2));
+  // Hechos y protocolos viven en sus tablas; el cuerpo de la visita no los repite.
+  const loadClinical = async (visit: Visit | null): Promise<Visit | null> => {
+    if (!visit || !(await hasClinicalTables())) return visit;
+    const facts = await database.all<{ body: string }>(
+      'SELECT body FROM ap_clinical_fact WHERE visit_id = ? ORDER BY clinical_at_ms, id, revision',
+      [visit.id],
+    );
+    const protocols = await database.all<{ body: string }>(
+      'SELECT body FROM ap_protocol WHERE visit_id = ? ORDER BY started_at_ms, id',
+      [visit.id],
+    );
+    if (!facts.length && !protocols.length) return visit;
+    return {
+      ...visit,
+      clinicalFacts: facts.map((row) => JSON.parse(row.body) as ClinicalFact),
+      protocols: protocols.map((row) => JSON.parse(row.body) as Protocol),
+    };
+  };
+  const writeClinical = async (visit: Visit) => {
+    if (!visit.clinicalFacts?.length && !visit.protocols?.length) return;
+    if (!(await hasClinicalTables())) throw new Error('AP_SCHEMA_OUTDATED');
+    if (visit.clinicalFacts?.length) {
+      const stored = new Set(
+        (
+          await database.all<{ id: string; revision: number }>(
+            'SELECT id, revision FROM ap_clinical_fact WHERE visit_id = ?',
+            [visit.id],
+          )
+        ).map((row) => `${row.id}:${row.revision}`),
+      );
+      // Las revisiones guardadas son inmutables; solo se agregan las nuevas.
+      for (const fact of visit.clinicalFacts) {
+        if (stored.has(`${fact.id}:${fact.revision}`)) continue;
+        await database.run(
+          'INSERT INTO ap_clinical_fact(visit_id, id, revision, clinical_at_ms, type, body) VALUES(?, ?, ?, ?, ?, ?)',
+          [
+            visit.id,
+            fact.id,
+            fact.revision,
+            Date.parse(fact.clinicalAt),
+            fact.type,
+            JSON.stringify(fact),
+          ],
+        );
+      }
+    }
+    for (const protocol of visit.protocols ?? []) {
+      await database.run(
+        'INSERT INTO ap_protocol(visit_id, id, type, started_at_ms, ended_at_ms, end_reason, body) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(visit_id, id) DO UPDATE SET ended_at_ms=excluded.ended_at_ms, end_reason=excluded.end_reason, body=excluded.body WHERE ap_protocol.ended_at_ms IS NULL',
+        [
+          visit.id,
+          protocol.id,
+          protocol.type,
+          Date.parse(protocol.startedAt),
+          protocol.endedAt === null ? null : Date.parse(protocol.endedAt),
+          protocol.endReason,
+          JSON.stringify(protocol),
+        ],
+      );
+    }
+  };
   return {
     list: () =>
-      serial(async () =>
-        (
+      serial(async () => {
+        const visits = (
           await database.all<{ body: string }>(
             'SELECT body FROM ap_visit WHERE closed = 0 ORDER BY updated_at DESC LIMIT 200',
           )
-        ).map((row) => JSON.parse(row.body) as Visit),
-      ),
-    get: (id) => serial(async () => loadPartogram(await read(id))),
+        ).map((row) => JSON.parse(row.body) as Visit);
+        // P-00 muestra el banner de protocolos activos sin cargar la visita completa.
+        if (!(await hasClinicalTables())) return visits;
+        const active = await database.all<{ visit_id: string; body: string }>(
+          'SELECT visit_id, body FROM ap_protocol WHERE ended_at_ms IS NULL',
+        );
+        if (!active.length) return visits;
+        return visits.map((visit) => {
+          const protocols = active
+            .filter((row) => row.visit_id === visit.id)
+            .map((row) => JSON.parse(row.body) as Protocol);
+          return protocols.length ? { ...visit, protocols } : visit;
+        });
+      }),
+    get: (id) => serial(async () => loadClinical(await loadPartogram(await read(id)))),
     save: (visit, operation, expectedRevision) =>
       serial(() =>
         database.transaction(async () => {
@@ -134,8 +217,9 @@ export function createVisitRepository(
             ...visit,
             serverVersion: previous?.serverVersion ?? visit.serverVersion,
           };
+          const { clinicalFacts: _facts, protocols: _protocols, ...withoutClinical } = snapshot;
           const stored = {
-            ...snapshot,
+            ...withoutClinical,
             ...(visit.partogram ? { partogram: { id: visit.partogram.id, entries: [] } } : {}),
           };
           await database.run(
@@ -177,6 +261,7 @@ export function createVisitRepository(
               );
             }
           }
+          await writeClinical(visit);
           await database.run('INSERT INTO ap_operation(op_id, visit_id, body) VALUES(?, ?, ?)', [
             operation.opId,
             visit.id,

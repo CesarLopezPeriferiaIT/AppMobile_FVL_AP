@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { colors, designTokens } from '../../../core/theme';
 import type { Visit } from '../domain/visit';
 import { laborPhase } from '../domain/visit';
+import { PROTOCOL_LABEL, activeProtocols } from '../domain/protocol';
 import { getVisitServices, type VisitServices } from '../infrastructure/visit-services';
 import { visitAccessMessage } from './visit-access-message';
 import { formatDateTimeForDisplay } from './date-only';
@@ -144,6 +145,16 @@ export function ActiveVisitsScreen({
             >
               {summarize(visit, now)}
             </Button>
+            {activeProtocols(visit.protocols).map((protocol) => (
+              <Text
+                key={protocol.id}
+                accessibilityRole="alert"
+                style={styles.activeProtocol}
+                testID={`ap-visit-protocol-${visit.id}`}
+              >
+                Protocolo activo: {PROTOCOL_LABEL[protocol.type]}
+              </Text>
+            ))}
             {visit.closePending ? (
               <>
                 <Text accessibilityRole="alert">Pendiente de cierre</Text>
@@ -232,6 +243,7 @@ export function ActiveVisitsScreen({
 }
 
 const styles = StyleSheet.create({
+  activeProtocol: { color: colors.critical, fontWeight: '700' },
   content: {
     flexGrow: 1,
     paddingHorizontal: designTokens.space.lg,

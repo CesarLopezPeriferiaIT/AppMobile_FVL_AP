@@ -1,3 +1,4 @@
+import { advanceIntrapartum, type IntrapartumAction } from '../application/intrapartum';
 import { advanceLabor, type LaborAction } from '../application/partogram';
 import { digestStringAsync, CryptoDigestAlgorithm, randomUUID } from 'expo-crypto';
 import Constants from 'expo-constants';
@@ -341,6 +342,12 @@ export async function openVisitServices(
     labor: (visit: Visit, action: LaborAction) => {
       requireOwnedVisit(visit);
       return advanceLabor(repository, visit, action, randomUUID, () =>
+        new Date().toISOString(),
+      ).then(afterSave);
+    },
+    intrapartum: (visit: Visit, action: IntrapartumAction) => {
+      requireOwnedVisit(visit);
+      return advanceIntrapartum(repository, visit, action, randomUUID, () =>
         new Date().toISOString(),
       ).then(afterSave);
     },

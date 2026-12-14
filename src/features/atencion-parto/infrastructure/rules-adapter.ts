@@ -38,6 +38,7 @@ interface Engine {
     explicacion: { motivo: string };
   };
   evaluarCondicion(condition: unknown, data: Capture): boolean | null;
+  estadoValidacion(key: string): 'aprobada' | 'pendiente';
 }
 
 // Metro watches only this existing motor directory outside the mobile project.
@@ -81,6 +82,11 @@ const messageText: Readonly<Record<string, string>> = {
   'MSG-11':
     'No realice tacto vaginal ni espéculo antes de ubicar la placenta por ecografía abdominal. En abruptio, el equipo tratante puede considerar el tacto.',
 };
+
+/** Estado publicado de una capacidad clínica; lo pendiente nunca dispara conducta (NFR-2328-06). */
+export function validationStatus(key: string): 'aprobada' | 'pendiente' {
+  return engine.estadoValidacion(key);
+}
 
 export function isFieldVisible(name: string, fields: Capture): boolean {
   const hiddenWhen = formDefinitions.campos[name]?.ocultoSi;

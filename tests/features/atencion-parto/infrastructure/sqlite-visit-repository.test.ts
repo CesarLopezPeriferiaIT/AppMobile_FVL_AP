@@ -143,7 +143,7 @@ it.each(['partogram', 'offline'])(
         await repository.recordDeliveryProblem('op', 'failed');
         await repository.replaceModuleBundle('site', 'cached');
       }
-      expect(await runMigrations(database, visitMigrations, Date.now)).toEqual([5]);
+      expect(await runMigrations(database, visitMigrations, Date.now)).toEqual([5, 6]);
       expect(await runMigrations(database, visitMigrations, Date.now)).toEqual([]);
       expect(await repository.delivery()).toMatchObject([
         { visitId: 'visit', remaining: 1, state: variant === 'partogram' ? 'pending' : 'failed' },

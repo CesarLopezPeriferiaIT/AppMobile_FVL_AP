@@ -40,7 +40,7 @@ jest.mock('../../../../src/features/authentication/infrastructure/auth-services'
 
 // Local integration only: real forms, motor and SQLite; no native encryption or institutional identity.
 const now = () => '2026-12-03T12:00:00Z';
-const rules = createRulesAdapter('AP-base-1.3.0', now);
+const rules = createRulesAdapter('AP-base-1.4.0', now);
 const eligible = {
   eg_semanas: 38,
   eg_dias: 2,

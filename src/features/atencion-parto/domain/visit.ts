@@ -1,4 +1,6 @@
+import type { ClinicalFact } from './clinical-fact';
 import type { Partogram } from './partogram';
+import type { Protocol } from './protocol';
 
 export type ScreenId =
   | 'P-01'
@@ -14,6 +16,8 @@ export type ScreenId =
   | 'P-16'
   | 'P-17'
   | 'P-18'
+  | 'P-20'
+  | 'P-21'
   | 'P-22'
   | 'P-25';
 export type Capture = Readonly<Record<string, string | number | boolean | null>>;
@@ -37,6 +41,8 @@ export interface Visit {
   readonly closePending?: boolean;
   readonly observationPrepared?: boolean;
   readonly partogram?: Partogram;
+  readonly clinicalFacts?: readonly ClinicalFact[];
+  readonly protocols?: readonly Protocol[];
 }
 
 export function laborPhase(dilatacion: unknown, birthAt?: unknown): string {

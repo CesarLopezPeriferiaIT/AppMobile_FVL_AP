@@ -401,7 +401,7 @@ it('uses an active verified permit on network loss and rejects expiry and reauth
   mockSession.mockResolvedValue({ kind: 'authorized', context: active });
   const loadResources = jest.spyOn(publications, 'loadCurrentResources').mockResolvedValue({
     ruleSetId: 'rules',
-    ruleSetVersion: 'AP-base-1.3.0',
+    ruleSetVersion: 'AP-base-1.4.0',
     contentBundleId: 'test',
     contentVersion: '1',
     contentArtifactCount: 1,

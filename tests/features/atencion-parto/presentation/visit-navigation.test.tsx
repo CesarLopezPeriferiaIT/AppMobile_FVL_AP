@@ -65,7 +65,7 @@ function build(patch: Partial<Visit> = {}) {
     episodeId: 'episode',
     subject: 'owner',
     siteId: 'context',
-    ruleSetId: 'AP-base-1.3.0',
+    ruleSetId: 'AP-base-1.4.0',
     openedAt: '2026-12-09T13:00:00Z',
     updatedAt: '2026-12-09T13:00:00Z',
     screen: 'P-03',
@@ -77,7 +77,7 @@ function build(patch: Partial<Visit> = {}) {
     serverVersion: null,
     ...patch,
   };
-  const rules = createRulesAdapter('AP-base-1.3.0', () => '2026-12-09T15:00:00Z');
+  const rules = createRulesAdapter('AP-base-1.4.0', () => '2026-12-09T15:00:00Z');
   const save = jest.fn(
     async (current: Visit, input: Capture, target: ScreenId = current.screen) => {
       const evaluation = rules.evaluate(target, { ...current.fields, ...input });
