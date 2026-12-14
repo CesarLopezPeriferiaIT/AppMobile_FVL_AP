@@ -274,3 +274,10 @@ describe('NFR-2328-06 · una regla aprobada se activa sin cambiar la app', () =>
     }
   });
 });
+
+it('HU-26: la toma del partograma ofrece la variabilidad de la FCF para la categoría', async () => {
+  await show(labor('P-18', [{ hora: local('09:00'), dilatacion: 6 }]), '10:00');
+  await screen.findByTestId('ap-progress-panel');
+  await fireEvent.press(screen.getByText('Agregar toma'));
+  expect(await screen.findByTestId('ap-take-variabilidad')).toBeTruthy();
+});

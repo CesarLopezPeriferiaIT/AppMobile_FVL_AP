@@ -24,6 +24,8 @@ const numeric = [
 ] as const;
 const lists = [
   ['membranas', 'Membranas', ['Íntegras', 'Rotas']],
+  // Opcional (V-17). «Normal» corresponde a variabilidad moderada (6 a 25 lpm) en el flujograma.
+  ['variabilidad', 'Variabilidad de la FCF', ['Ausente', 'Mínima', 'Normal', 'Marcada']],
   [
     'desaceleraciones',
     'Desaceleraciones de la FCF',
