@@ -109,7 +109,7 @@ function open(path: string) {
   return { sqlite, repository: createVisitRepository(database) };
 }
 
-it('HU-01/02/04/05 captures through real forms and HU-03 resumes after closing and reopening a SQLite file', async () => {
+it('HU-01/02/04/05/06/07 captures through real forms and HU-03 resumes after closing and reopening a SQLite file', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'fvl-hu-integration-'));
   const path = join(dir, 'visits.sqlite');
   let connection = open(path);

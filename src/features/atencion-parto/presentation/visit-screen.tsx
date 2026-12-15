@@ -20,20 +20,9 @@ import { formDefinitions } from '../infrastructure/rules-adapter';
 import { VisitStepForm } from './visit-step-form';
 import { visitAccessMessage } from './visit-access-message';
 import { deliveryLabel } from './offline-screens';
-import { formatDateOnlyForDisplay, formatDateTimeForDisplay } from './date-only';
+import { formatDateTimeForDisplay } from './date-only';
 import { DateOnlyField } from './date-only-field';
-
-function displayCapturedValue(name: string, value: Capture[string]): string {
-  if (value === null) return 'Sin dato';
-  if (typeof value === 'boolean') return value ? 'Sí' : 'No';
-  if (typeof value === 'string') {
-    if (formDefinitions.campos[name]?.tipo === 'fecha')
-      return formatDateOnlyForDisplay(value) ?? value;
-    if (formDefinitions.campos[name]?.tipo === 'fechaHora' || name.startsWith('fecha_'))
-      return formatDateTimeForDisplay(value) ?? value;
-  }
-  return typeof value === 'number' ? String(value).replace('.', ',') : String(value);
-}
+import { RegisteredDataSummary } from './registered-data-summary';
 
 function visitHeading(visit: Visit): string {
   const age =
@@ -631,18 +620,8 @@ export function VisitScreen({
           Ingreso inicial guardado. La visita permanece activa para consulta y cierre posterior.
         </Text>
       ) : null}
-      {visit && !visit.closed && !transferPreparation && Object.entries(visit.fields).length ? (
-        <View style={styles.summaryCard}>
-          <Text style={styles.progressTitle}>Datos registrados</Text>
-          {Object.entries(visit.fields)
-            .filter(([field, value]) => !field.startsWith('remision_') || value === true)
-            .map(([field, value]) => (
-              <Text key={field} style={styles.summaryItem}>
-                {formDefinitions.campos[field]?.etiqueta ?? field.replaceAll('_', ' ')}:{' '}
-                {displayCapturedValue(field, value)}
-              </Text>
-            ))}
-        </View>
+      {visit && !visit.closed && !transferPreparation ? (
+        <RegisteredDataSummary values={visit.fields} />
       ) : null}
       <Button testID="ap-previous-step-footer" disabled={busy} onPress={goBack}>
         Atrás
@@ -743,18 +722,5 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     backgroundColor: colors.successBackground,
     color: colors.success,
-  },
-  summaryCard: {
-    gap: designTokens.space.xs,
-    padding: designTokens.space.md,
-    borderRadius: designTokens.radius.card,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  summaryItem: {
-    color: colors.text,
-    fontSize: designTokens.typography.secondarySize,
-    lineHeight: 18,
   },
 });
