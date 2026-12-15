@@ -149,7 +149,7 @@ it.each(['GO_BACK', 'POP'])(
   },
 );
 
-it('can consult all preceding stages after HU-05 is complete without reopening the episode for writes', async () => {
+it('can consult all preceding stages after HU-07 (gynecological assessment) is complete without reopening the episode for writes', async () => {
   const owner = build({
     screen: 'P-04',
     completed: true,

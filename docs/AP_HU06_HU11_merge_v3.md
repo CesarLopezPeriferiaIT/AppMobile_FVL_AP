@@ -1,5 +1,7 @@
 # Revisión de merge y captura de HU-06 a HU-11
 
+> **Nota de renumeración (2026-12-15).** Revisión histórica: conserva la numeración vigente en su fecha (HU-05 evaluación ginecológica, HU-06 bienestar fetal, HU-07 tamizaje). Hoy HU-05 es Bienestar fetal (P-05), HU-06 Tamizaje de emergencias (P-06) y HU-07 Evaluación ginecológica (P-04). Equivalencia: `../../aidlc-docs/inception/requirements/hu-renumeracion-20261215.md`.
+
 Fecha: 2026-12-09. Repositorio móvil: `feature/ap-HU06_HU11`, merge `e924069`. Los repositorios `Back_FVL_Login`, `Back_FVL_AP_Atenciones`, `Back_FVL_AP_ReglasClinicas` y `Back_FVL_AP_Contenidos` también se encontraron en esa rama. El árbol móvil estaba limpio al comenzar. No se hizo commit ni push.
 
 ## Fuente y respaldo
