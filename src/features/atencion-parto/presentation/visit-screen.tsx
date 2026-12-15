@@ -21,6 +21,7 @@ import { VisitStepForm } from './visit-step-form';
 import { visitAccessMessage } from './visit-access-message';
 import { formatDateTimeForDisplay } from './date-only';
 import { deliveryLabel } from './offline-screens';
+import { RegisteredDataSummary } from './registered-data-summary';
 
 function visitHeading(visit: Visit): string {
   const age =
@@ -450,16 +451,7 @@ export function VisitScreen({
           Ingreso inicial guardado. La visita permanece activa para consulta y cierre posterior.
         </Text>
       ) : null}
-      {visit && !visit.closed && Object.entries(visit.fields).length ? (
-        <View style={styles.summaryCard}>
-          <Text style={styles.progressTitle}>Datos registrados</Text>
-          {Object.entries(visit.fields).map(([field, value]) => (
-            <Text key={field} style={styles.summaryItem}>
-              {field}: {String(value ?? 'Sin dato')}
-            </Text>
-          ))}
-        </View>
-      ) : null}
+      {visit && !visit.closed ? <RegisteredDataSummary values={visit.fields} /> : null}
       <Button testID="ap-previous-step-footer" disabled={busy} onPress={goBack}>
         Atrás
       </Button>
@@ -555,18 +547,5 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     backgroundColor: colors.successBackground,
     color: colors.success,
-  },
-  summaryCard: {
-    gap: designTokens.space.xs,
-    padding: designTokens.space.md,
-    borderRadius: designTokens.radius.card,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  summaryItem: {
-    color: colors.text,
-    fontSize: designTokens.typography.secondarySize,
-    lineHeight: 18,
   },
 });
