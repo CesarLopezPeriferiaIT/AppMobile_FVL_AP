@@ -465,9 +465,11 @@ export function VisitScreen({
       {delivery && delivery.id === storedVisitId ? (
         <Text accessibilityLiveRegion="polite">Estado de envío: {delivery.label}</Text>
       ) : null}
-      <Button onPress={() => router.push('/atencion-parto/modulos')} disabled={busy}>
-        Módulos clínicos
-      </Button>
+      {/* HU-PROP-006 · «Módulos clínicos» oculto temporalmente por solicitud del usuario (2026-12-15).
+          La ruta /atencion-parto/modulos y la sincronización se conservan. Para reactivar, quite este comentario.
+          <Button onPress={() => router.push('/atencion-parto/modulos')} disabled={busy}>
+            Módulos clínicos
+          </Button> */}
       <Button
         icon="phone"
         textColor={colors.critical}
