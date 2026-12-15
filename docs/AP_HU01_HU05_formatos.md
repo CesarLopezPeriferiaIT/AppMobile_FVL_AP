@@ -1,5 +1,7 @@
 # Revisión de formatos de HU-01 a HU-05
 
+> **Nota de renumeración (2026-12-15).** Revisión histórica: conserva la numeración vigente en su fecha. Hoy HU-05 es Bienestar fetal (P-05), HU-06 Tamizaje de emergencias (P-06) y HU-07 Evaluación ginecológica (P-04); estas dos últimas se implementan desde `feature/ap-HU06_HU11`. Equivalencia: `../../aidlc-docs/inception/requirements/hu-renumeracion-20261215.md`.
+
 Fecha: 2026-12-09. Fuente clínica: `../../Variables clínicas · Aplicación atención del parto (versión 3).docx`, respuestas de HU-01 a HU-05 y tablas de elegibilidad, admisión, signos vitales y evaluación ginecológica. Contraste funcional: `../../PRD.md`, HU-01 a HU-05. Metadatos vigentes: `../../motor_reglas_ap/reglas/reglas_ap.json`.
 
 ## Resultado por campo
