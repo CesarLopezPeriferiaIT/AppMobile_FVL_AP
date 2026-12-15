@@ -46,7 +46,7 @@ function labor(screenId: Visit['screen'], entries: Capture[], fields: Capture = 
     episodeId: 'episode',
     subject: 'test',
     siteId: 'site',
-    ruleSetId: 'AP-base-1.4.0',
+    ruleSetId: 'AP-base-1.5.0',
     openedAt: local('06:00'),
     updatedAt: local('06:00'),
     screen: screenId,

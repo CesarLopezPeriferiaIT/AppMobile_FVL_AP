@@ -3,7 +3,7 @@ import {
   isFieldRequired,
 } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
 
-const rules = createRulesAdapter('AP-base-1.4.0', () => '2026-12-03T12:00:00Z');
+const rules = createRulesAdapter('AP-base-1.5.0', () => '2026-12-03T12:00:00Z');
 const eligible = {
   eg_semanas: 38,
   eg_dias: 2,

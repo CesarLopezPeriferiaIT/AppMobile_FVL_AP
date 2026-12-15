@@ -58,7 +58,7 @@ it.each([
     episodeId: 'episode-continuity',
     subject: 'authenticated-user',
     siteId: 'operational-context',
-    ruleSetId: 'AP-base-1.4.0',
+    ruleSetId: 'AP-base-1.5.0',
     openedAt: new Date(now - 13 * 60 * 60 * 1000).toISOString(),
     updatedAt: new Date(now - idleMs).toISOString(),
     screen: 'P-01',
@@ -200,7 +200,7 @@ it('selects admission date and time, stores a complete ISO timestamp and passes 
   await fireEvent.press(screen.getByTestId('ap-save-step'));
   const fields = save.mock.calls[0][0] as unknown as Record<string, string | number>;
   expect(fields.fecha_ingreso).toBe(formatDateTimeForStorage(selected));
-  const rules = createRulesAdapter('AP-base-1.4.0', () => new Date(2026, 11, 10).toISOString());
+  const rules = createRulesAdapter('AP-base-1.5.0', () => new Date(2026, 11, 10).toISOString());
   const result = await rules.evaluate('P-02', fields);
   expect(result.errors).toEqual([]);
   expect(result.derivedFields).toEqual(expect.objectContaining({ edad_anios: 27 }));
@@ -400,7 +400,7 @@ it.each([
         Parameters<ReturnType<typeof createRulesAdapter>['evaluate']>[1],
       ]
     )[0];
-    const decision = createRulesAdapter('AP-base-1.4.0', () => '2026-12-09T12:00:00Z').evaluate(
+    const decision = createRulesAdapter('AP-base-1.5.0', () => '2026-12-09T12:00:00Z').evaluate(
       'P-01',
       captured,
     );
