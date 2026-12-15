@@ -408,3 +408,20 @@ it.each([
     expect(decision.eligible).toBe(eligible);
   },
 );
+
+it.each(['I', 'II', 'III', 'Sin monitoría (solo auscultación)'])(
+  'HU-05 lets the professional choose the trace category %s as a list',
+  async (category) => {
+    const rules = createRulesAdapter('AP-base-1.3.0', () => '2026-12-15T12:00:00Z');
+    const save = jest.fn(async () => undefined);
+    await render(<VisitStepForm screen="P-05" initial={{}} busy={false} onSave={save} />);
+    expect(screen.queryByText(/categoría se mostrará cuando exista/)).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('ap-fcf-input'), '145');
+    await fireEvent.press(screen.getByTestId('ap-categoria_fetal-select'));
+    await fireEvent.press(screen.getByRole('button', { name: category }));
+    await fireEvent.press(screen.getByTestId('ap-save-step'));
+    const values = (save.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(values).toMatchObject({ fcf: 145, categoria_fetal: category });
+    expect(rules.evaluate('P-05', values as never).errors).toEqual([]);
+  },
+);

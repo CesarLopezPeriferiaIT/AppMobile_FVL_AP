@@ -62,6 +62,7 @@ const fetal = {
   variabilidad: 'Normal',
   aceleraciones: 'Presentes',
   desaceleraciones: 'Ninguna',
+  categoria_fetal: 'I',
 };
 const selectionFields = new Set([
   'presentacion',

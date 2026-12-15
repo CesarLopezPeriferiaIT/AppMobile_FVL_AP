@@ -83,18 +83,22 @@ it('ends the HU-01 a HU-05 intake on fetal wellbeing (HU-05) without offering P-
   expect(['P-04', 'P-06', 'P-09', 'P-22'].some(isIntakeScreen)).toBe(false);
 });
 
-it('does not require or infer a fetal category when the approved algorithm is unavailable', () => {
-  const result = rules.evaluate('P-05', {
+it('requires the fetal category chosen by the professional and never infers it', () => {
+  const traced = {
     fcf: 145,
     variabilidad: 'Normal',
     aceleraciones: 'Presentes',
     desaceleraciones: 'Ninguna',
-  });
-  expect(result).toMatchObject({ errors: [], nextScreen: 'P-05', complete: true });
-  expect(result.alerts).toContain(
-    'La categoría fetal se mostrará cuando exista una regla clínica aprobada que pueda calcularla.',
-  );
-  expect(result.derivedFields?.categoria_fetal).toBeUndefined();
+  };
+  const missing = rules.evaluate('P-05', traced);
+  expect(missing.errors).toEqual(['Categoría del trazado: Complete este campo para continuar.']);
+  expect(missing.alerts.join(' ')).not.toMatch(/regla clínica aprobada/);
+  expect(missing.derivedFields?.categoria_fetal).toBeUndefined();
+  for (const category of ['I', 'II', 'III', 'Sin monitoría (solo auscultación)']) {
+    const result = rules.evaluate('P-05', { ...traced, categoria_fetal: category });
+    expect(result).toMatchObject({ errors: [], nextScreen: 'P-05', complete: true });
+    expect(result.derivedFields?.categoria_fetal).toBeUndefined();
+  }
 });
 
 it('accepts an independent unavailable weight or height flag without calculating BMI', () => {

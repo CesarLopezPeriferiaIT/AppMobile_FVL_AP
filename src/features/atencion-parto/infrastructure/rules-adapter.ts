@@ -46,9 +46,6 @@ const engine = require('../../../../../motor_reglas_ap/src/motor.js') as Engine;
 export const formDefinitions = engine.configuracion;
 const allowedVisitScreens: readonly ScreenId[] = INTAKE_FLOW;
 
-const fetalCategoryMessage =
-  'La categoría fetal se mostrará cuando exista una regla clínica aprobada que pueda calcularla.';
-
 export function isFieldVisible(name: string, fields: Capture): boolean {
   const hiddenWhen = formDefinitions.campos[name]?.ocultoSi;
   return !hiddenWhen || engine.evaluarCondicion(hiddenWhen, fields) !== true;
@@ -83,15 +80,8 @@ export function createRulesAdapter(
         Object.entries(fields).filter(([key]) => !names.includes(key)),
       );
       const evaluatedAt = now();
-      const fetalCategoryPending =
-        screen === 'P-05' &&
-        typeof fields.fcf === 'number' &&
-        (fields.categoria_fetal === null ||
-          fields.categoria_fetal === undefined ||
-          fields.categoria_fetal === '');
       const decision = engine.evaluar(engine.crearEstado(screen, previous), screen, input, {
         ahora: evaluatedAt,
-        camposNoExigibles: fetalCategoryPending ? ['categoria_fetal'] : [],
       });
       const eligibility =
         decision.resultados.find((result) => result.campo === 'elegibilidad')?.valor ??
@@ -107,7 +97,6 @@ export function createRulesAdapter(
         decision.resultados.map((result) => [result.campo, result.valor as Capture[string]]),
       );
       const alerts = decision.alertas.map((alert) => alert.mensaje);
-      if (fetalCategoryPending) alerts.push(fetalCategoryMessage);
       return {
         errors:
           decision.estado === 'invalido'
