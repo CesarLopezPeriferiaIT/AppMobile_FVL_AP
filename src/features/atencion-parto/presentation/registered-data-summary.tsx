@@ -12,19 +12,37 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { colors, designTokens } from '../../../core/theme';
 import { INTAKE_FLOW } from '../domain/intake-flow';
-import type { Capture, ScreenId } from '../domain/visit';
+import type { Capture } from '../domain/visit';
 import { formDefinitions, type FieldDefinition } from '../infrastructure/rules-adapter';
 import { formatDateOnlyForDisplay, formatDateTimeForDisplay } from './date-only';
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 type Value = Capture[string];
 
-// Orden clínico de las secciones (Variables clínicas v3): el ingreso de este bloque y luego
-// tamizaje (HU-06), evaluación ginecológica (HU-07) y rutas posteriores. Así una visita guardada
-// antes de la renumeración conserva a la vista todos sus datos.
-const SECTION_ORDER: readonly ScreenId[] = [...INTAKE_FLOW, 'P-06', 'P-04', 'P-07', 'P-09', 'P-22'];
+// Orden clínico de las etapas (Variables clínicas v3): el ingreso de este bloque, tamizaje (HU-06),
+// evaluación ginecológica (HU-07), clasificación, emergencias, trabajo de parto, nacimiento,
+// posparto y egreso. Las pantallas del motor que no estén en la lista van al final.
+const CLINICAL_ORDER: readonly string[] = [
+  ...INTAKE_FLOW,
+  'P-06',
+  'P-04',
+  'P-07',
+  'P-09',
+  'P-22',
+  'P-14',
+  'P-15',
+  'P-16',
+  'P-17',
+  'P-18',
+  'P-19',
+  'P-20',
+  'P-21',
+  'P-23',
+  'P-24',
+  'P-25',
+];
 
-const SECTION_ICON: Readonly<Partial<Record<ScreenId, IconName>>> = {
+const SECTION_ICON: Readonly<Record<string, IconName>> = {
   'P-01': 'clipboard-check-outline',
   'P-02': 'account-details-outline',
   'P-03': 'heart-pulse',
@@ -33,10 +51,39 @@ const SECTION_ICON: Readonly<Partial<Record<ScreenId, IconName>>> = {
   'P-06': 'alert-octagon-outline',
   'P-07': 'traffic-light',
   'P-09': 'water-alert',
+  'P-14': 'check-decagram-outline',
+  'P-15': 'timer-sand',
+  'P-16': 'calculator-variant-outline',
+  'P-17': 'needle',
+  'P-18': 'chart-timeline-variant',
+  'P-19': 'trending-up',
+  'P-20': 'baby-carriage',
+  'P-21': 'heart-flash',
   'P-22': 'alert-circle-outline',
+  'P-23': 'mother-nurse',
+  'P-24': 'pill',
+  'P-25': 'exit-run',
 };
 
-// Datos calculados o de resultado que no pertenecen a un formulario.
+// Datos que la app guarda en una etapa y el motor no declara en su formulario.
+const STEP_EXTRA: Readonly<Record<string, string>> = {
+  dilatacion_no_evaluada_por_sangrado: 'P-04',
+  fecha_inicio_emergencia: 'P-06',
+  velocidad_oxitocina_registrada: 'P-17',
+  fecha_hora_nacimiento: 'P-20',
+  hora_codigo_prolapso: 'P-22',
+  uterotonico_alumbramiento: 'P-23',
+  hora_alumbramiento: 'P-23',
+  categoria_metodo: 'P-24',
+  categoria_diu: 'P-24',
+  tipo_resolucion: 'P-25',
+  fecha_hora_cesarea: 'P-25',
+  fecha_hora_remision: 'P-25',
+  destino_motivo: 'P-25',
+  educacion_entregada: 'P-25',
+};
+
+// Etiquetas de datos calculados o guardados por la app sin etiqueta en el motor.
 const EXTRA_LABEL: Readonly<Record<string, string>> = {
   edad_anios: 'Edad',
   paridad: 'Paridad',
@@ -45,15 +92,83 @@ const EXTRA_LABEL: Readonly<Record<string, string>> = {
   elegibilidad: 'Elegibilidad',
   acceso_partograma: 'Acceso al partograma',
   desenlace: 'Desenlace',
+  fase: 'Fase del trabajo de parto',
+  clasificacion: 'Clasificación obstétrica',
+  tamizaje: 'Resultado del tamizaje',
+  fecha_valoracion_parto: 'Fecha de valoración del trabajo de parto',
+  paciente_sigue_en_atencion: 'Continuidad confirmada',
+  fecha_confirmacion_continuidad: 'Fecha de confirmación de la continuidad',
+  dilatacion_no_evaluada_por_sangrado: 'Dilatación no evaluada por sangrado',
+  fecha_inicio_emergencia: 'Inicio de la emergencia',
+  velocidad_oxitocina_registrada: 'Velocidad de oxitocina registrada',
+  fecha_hora_nacimiento: 'Fecha y hora del nacimiento',
+  hora_codigo_prolapso: 'Hora de activación del código de prolapso',
+  uterotonico_alumbramiento: 'Uterotónico en el alumbramiento',
+  hora_alumbramiento: 'Hora del alumbramiento',
+  categoria_metodo: 'Categoría del método',
+  categoria_diu: 'Categoría del DIU',
+  tipo_resolucion: 'Tipo de resolución',
+  fecha_hora_cesarea: 'Fecha y hora de la cesárea',
+  fecha_hora_remision: 'Fecha y hora de la remisión',
+  destino_motivo: 'Destino o motivo',
+  educacion_entregada: 'Educación entregada',
 };
 
-// Campos técnicos que no aportan al profesional.
-const HIDDEN = new Set(['eg_dias_total', 'horas_inactividad', 'fecha_evaluacion']);
+// Fechas con hora guardadas por la app fuera de los formularios del motor.
+const EXTRA_DATETIME = new Set([
+  'fecha_inicio_emergencia',
+  'fecha_hora_nacimiento',
+  'hora_codigo_prolapso',
+  'hora_alumbramiento',
+  'fecha_hora_cesarea',
+  'fecha_hora_remision',
+  'fecha_valoracion_parto',
+  'fecha_confirmacion_continuidad',
+]);
+
+// Campos técnicos o de navegación que no aportan al profesional.
+const HIDDEN = new Set([
+  'eg_dias_total',
+  'horas_inactividad',
+  'fecha_evaluacion',
+  'emergencia_abierta',
+  'origen_prolapso',
+  'origen_remision',
+  'origen_egreso',
+  'desenlace_preparado',
+  'hecho_id',
+  'hecho_tipo',
+  'parametros_version',
+  'cierre_pendiente',
+  'fecha_pregunta_cierre',
+  'visita_cerrada',
+  'visita_activa',
+  'evaluacion_ginecologica_guardada',
+  'partograma',
+  'confirmar_cierre',
+]);
 
 const fields = formDefinitions.campos as Readonly<Record<string, FieldDefinition>>;
 const screens = formDefinitions.pantallas as Readonly<
   Record<string, { readonly titulo: string; readonly campos: readonly string[] }>
 >;
+
+// Etapas con datos de formulario (P-08 es la lista de visitas, no una etapa clínica).
+const SECTION_ORDER: readonly string[] = [
+  ...new Set([...CLINICAL_ORDER, ...Object.keys(screens)]),
+].filter((screen) => screen !== 'P-08' && Boolean(screens[screen]));
+
+/** Ubica un dato: su etapa, «Resultados y cierre» o no se muestra. */
+export function classifyField(field: string): string | 'resultados' | 'oculto' {
+  if (HIDDEN.has(field)) return 'oculto';
+  if (STEP_EXTRA[field]) return STEP_EXTRA[field];
+  const owner = SECTION_ORDER.find((screen) => screens[screen]?.campos.includes(field));
+  return owner ?? 'resultados';
+}
+
+/** Indica si el dato tiene una etiqueta legible (del motor o de la app). */
+export const hasReadableLabel = (field: string): boolean =>
+  Boolean(fields[field]?.etiqueta ?? EXTRA_LABEL[field]);
 
 const present = (value: Value | undefined): boolean =>
   value !== null && value !== undefined && value !== '';
@@ -69,8 +184,10 @@ export function displayValue(field: string, value: Value | undefined): string {
   const definition = fields[field];
   if (typeof value === 'boolean') return value ? 'Sí' : 'No';
   if (definition?.tipo === 'fecha') return formatDateOnlyForDisplay(String(value)) ?? String(value);
-  if (definition?.tipo === 'fechaHora')
+  if (definition?.tipo === 'fechaHora' || EXTRA_DATETIME.has(field))
     return formatDateTimeForDisplay(String(value)) ?? String(value);
+  if (field === 'velocidad_oxitocina_registrada' && typeof value === 'number')
+    return `${String(value)} cc/h (${String(value / 6).replace('.', ',')} mUI/min)`;
   if (field === 'imc' && typeof value === 'number') return value.toFixed(1);
   if (typeof value === 'number' && definition?.tipo === 'decimal')
     return `${value.toFixed(definition.precision ?? 1)}${unitOf(field)}`;
@@ -125,7 +242,7 @@ export function highlightsOf(values: Capture): readonly Highlight[] {
 }
 
 interface Section {
-  readonly screen: ScreenId | 'otros';
+  readonly screen: string;
   readonly title: string;
   readonly icon: IconName;
   readonly expected: number;
@@ -135,23 +252,26 @@ interface Section {
 
 /** Groups registered values by the step where they are captured. */
 export function sectionsOf(values: Capture): readonly Section[] {
-  const placed = new Set<string>();
+  const placed = new Set<string>(HIDDEN);
   const sections: Section[] = [];
+  // Las casillas de criterios se muestran como etiquetas marcadas, no como «No» repetidos.
+  const isCheckbox = (field: string) =>
+    fields[field]?.tipo === 'booleano' && /^remision_/.test(field);
   for (const screen of SECTION_ORDER) {
-    const definition = screens[screen];
-    if (!definition) continue;
+    const definition = screens[screen]!;
     const own = definition.campos.filter((field) => !placed.has(field));
     own.forEach((field) => placed.add(field));
-    const registered = own.filter((field) => present(values[field]));
+    const extras = Object.keys(STEP_EXTRA).filter(
+      (field) => STEP_EXTRA[field] === screen && !placed.has(field) && present(values[field]),
+    );
+    extras.forEach((field) => placed.add(field));
+    const registered = [...own.filter((field) => present(values[field])), ...extras];
     if (!registered.length) continue;
-    // Las casillas de criterios se muestran como etiquetas marcadas, no como «No» repetidos.
-    const isCheckbox = (field: string) =>
-      fields[field]?.tipo === 'booleano' && /^remision_/.test(field);
     sections.push({
       screen,
       title: definition.titulo,
       icon: SECTION_ICON[screen] ?? 'file-document-outline',
-      expected: own.filter((field) => !isCheckbox(field)).length,
+      expected: own.filter((field) => !isCheckbox(field)).length + extras.length,
       rows: registered
         .filter((field) => !isCheckbox(field))
         .map((field) => ({ field, value: values[field] })),
@@ -160,14 +280,12 @@ export function sectionsOf(values: Capture): readonly Section[] {
         .map(labelOf),
     });
   }
-  const rest = Object.keys(values).filter(
-    (field) => !placed.has(field) && !HIDDEN.has(field) && present(values[field]),
-  );
+  const rest = Object.keys(values).filter((field) => !placed.has(field) && present(values[field]));
   if (rest.length)
     sections.push({
-      screen: 'otros',
-      title: 'Otros datos',
-      icon: 'information-outline',
+      screen: 'resultados',
+      title: 'Resultados y cierre',
+      icon: 'clipboard-pulse-outline',
       expected: rest.length,
       rows: rest.map((field) => ({ field, value: values[field] })),
       marked: [],
@@ -185,7 +303,7 @@ function SectionCard({ section }: { readonly section: Section }): ReactElement {
   const [open, setOpen] = useState(false);
   const count = section.rows.length;
   const summary =
-    section.screen === 'otros' ? `${count} datos` : `${count} de ${section.expected} datos`;
+    section.screen === 'resultados' ? `${count} datos` : `${count} de ${section.expected} datos`;
   return (
     <View style={styles.section}>
       <Pressable
@@ -249,16 +367,30 @@ function SectionCard({ section }: { readonly section: Section }): ReactElement {
   );
 }
 
-/** «Datos registrados» de la visita: resumen clave y secciones por paso. */
+/** Registro clínico que vive fuera de los campos de la visita (partograma, hechos, protocolos). */
+export interface RecordLine {
+  readonly key: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly icon: IconName;
+  /** Texto de la acción; se muestra solo si el resumen recibe `onRecordAction`. */
+  readonly actionLabel?: string;
+}
+
+/** «Datos registrados» de la visita: resumen clave, registros clínicos y secciones por paso. */
 export function RegisteredDataSummary({
   values,
+  records = [],
+  onRecordAction,
 }: {
   readonly values: Capture;
+  readonly records?: readonly RecordLine[];
+  readonly onRecordAction?: (key: string) => void;
 }): ReactElement | null {
   const sections = sectionsOf(values);
-  if (!sections.length) return null;
+  if (!sections.length && !records.length) return null;
   const highlights = highlightsOf(values);
-  const steps = sections.filter((section) => section.screen !== 'otros').length;
+  const steps = sections.filter((section) => section.screen !== 'resultados').length;
   return (
     <View style={styles.card} testID="ap-registered-data">
       <View style={styles.header}>
@@ -287,6 +419,35 @@ export function RegisteredDataSummary({
           ))}
         </View>
       ) : null}
+      {records.length ? (
+        <View style={styles.records} testID="ap-summary-records">
+          {records.map((record) => (
+            <View key={record.key} style={styles.record} testID={`ap-summary-record-${record.key}`}>
+              <View style={styles.iconBadge}>
+                <MaterialCommunityIcons name={record.icon} size={20} color={colors.primary} />
+              </View>
+              <View
+                style={styles.sectionCopy}
+                accessible
+                accessibilityLabel={`${record.title}: ${record.detail}`}
+              >
+                <Text style={styles.sectionTitle}>{record.title}</Text>
+                <Text style={styles.sectionCount}>{record.detail}</Text>
+              </View>
+              {record.actionLabel && onRecordAction ? (
+                <Pressable
+                  accessibilityRole="button"
+                  testID={`ap-summary-record-action-${record.key}`}
+                  onPress={() => onRecordAction(record.key)}
+                  style={({ pressed }) => [styles.recordAction, pressed && styles.pressed]}
+                >
+                  <Text style={styles.recordActionText}>{record.actionLabel}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      ) : null}
       {sections.map((section) => (
         <SectionCard key={section.screen} section={section} />
       ))}
@@ -295,6 +456,22 @@ export function RegisteredDataSummary({
 }
 
 const styles = StyleSheet.create({
+  records: { gap: designTokens.space.xs },
+  record: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: designTokens.space.sm,
+    padding: designTokens.space.sm,
+    borderRadius: 12,
+    backgroundColor: colors.selectedSurface,
+  },
+  recordAction: {
+    minHeight: designTokens.control.minHeight,
+    justifyContent: 'center',
+    paddingHorizontal: designTokens.space.sm,
+    borderRadius: designTokens.radius.button,
+  },
+  recordActionText: { color: colors.primary, fontWeight: '700' },
   card: {
     gap: designTokens.space.sm,
     padding: designTokens.space.md,
