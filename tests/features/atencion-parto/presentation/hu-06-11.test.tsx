@@ -382,6 +382,10 @@ it('opens the partogram from ordinary classification with the saved professional
   await screen.findByText('Trabajo de parto confirmado: Sí');
   await fireEvent.press(screen.getByRole('button', { name: 'Iniciar partograma' }));
   await screen.findByText('Tomas registradas: 1');
+  // «Datos registrados» resume el partograma y ofrece ir a él mientras está en pantalla.
+  expect(screen.getByTestId('ap-summary-record-partograma')).toBeTruthy();
+  expect(screen.getByLabelText(/^Partograma: 1 toma · última /)).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('ap-summary-record-action-partograma'));
   expect(visit).toMatchObject({
     screen: 'P-18',
     closed: false,

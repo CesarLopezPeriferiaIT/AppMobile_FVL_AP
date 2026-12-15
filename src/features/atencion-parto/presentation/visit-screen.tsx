@@ -50,6 +50,7 @@ import { deliveryLabel } from './offline-screens';
 import { formatDateTimeForDisplay } from './date-only';
 import { DateOnlyField } from './date-only-field';
 import { RegisteredDataSummary } from './registered-data-summary';
+import { intrapartumRecordsOf } from './intrapartum-records';
 
 function visitHeading(visit: Visit): string {
   const age =
@@ -91,6 +92,7 @@ export function VisitScreen({
   const [allowExit, setAllowExit] = useState(false);
   const clinicalNow = useClinicalNow();
   const scroll = useRef<ScrollViewInstance>(null);
+  const partogramY = useRef(0);
   const [message, setMessage] = useState('Preparando la visita…');
   const [busy, setBusy] = useState(false);
   const [padrinoOpen, setPadrinoOpen] = useState(false);
@@ -385,6 +387,9 @@ export function VisitScreen({
       saving.current = false;
       setBusy(false);
     }
+  }
+  function viewRecord(key: string) {
+    if (key === 'partograma') scroll.current?.scrollTo({ y: partogramY.current, animated: true });
   }
   function goHome() {
     if (busy || saving.current) return;
@@ -693,7 +698,18 @@ export function VisitScreen({
         !isVisitLocked(visit) &&
         (visit.screen === 'P-18' ? (
           <>
-            <PartogramScreen visit={visit} busy={busy} run={runLabor} onDirty={setPartogramDirty} />
+            <View
+              onLayout={(event) => {
+                partogramY.current = event.nativeEvent.layout.y;
+              }}
+            >
+              <PartogramScreen
+                visit={visit}
+                busy={busy}
+                run={runLabor}
+                onDirty={setPartogramDirty}
+              />
+            </View>
             <ProgressPanel visit={visit} busy={busy} now={clinicalNow} run={runIntrapartum} />
           </>
         ) : visit.screen === 'P-20' ? (
@@ -799,7 +815,11 @@ export function VisitScreen({
         </Text>
       ) : null}
       {visit && !isVisitLocked(visit) && !transferPreparation ? (
-        <RegisteredDataSummary values={visit.fields} />
+        <RegisteredDataSummary
+          values={visit.fields}
+          records={intrapartumRecordsOf(visit, Boolean(extendedLabor) && visit.screen === 'P-18')}
+          onRecordAction={viewRecord}
+        />
       ) : null}
       <Button testID="ap-previous-step-footer" disabled={busy} onPress={goBack}>
         Atrás
