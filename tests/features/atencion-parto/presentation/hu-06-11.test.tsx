@@ -89,7 +89,7 @@ async function chooseTime(id: string, date: Date) {
 }
 
 it.each(['I', 'II', 'III', 'Sin monitoría (solo auscultación)'])(
-  'HU-06 captures manual category %s as a list with an integer FCF',
+  'HU-05 captures manual category %s as a list with an integer FCF',
   async (category) => {
     const save = jest.fn(async () => undefined);
     await render(<VisitStepForm screen="P-05" initial={{}} busy={false} onSave={save} />);

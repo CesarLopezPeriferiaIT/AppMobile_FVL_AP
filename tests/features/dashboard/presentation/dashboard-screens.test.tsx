@@ -1,5 +1,5 @@
 /**
- * Render tests for the main menu: home tab, "Próximamente" notice, bottom tabs and logout.
+ * Render tests for the main menu: home tab, bottom tabs, "Próximamente" placeholders and logout.
  *
  * @author Juan David Romero
  * @version 1.0.0
@@ -56,26 +56,23 @@ beforeEach(() => {
 });
 
 describe('HomeScreen', () => {
-  it('shows the title, the emergency texts and both buttons', async () => {
+  it('shows the title and the patient and visits buttons', async () => {
     await renderScreen(<HomeScreen />);
     expect(screen.getByText('Atención de Parto App')).toBeTruthy();
     expect(screen.getByLabelText('Atención de Parto')).toBeTruthy();
-    expect(screen.getByText('¿Necesita ayuda de emergencia?')).toBeTruthy();
-    expect(screen.getByText('Solo oprime el botón')).toBeTruthy();
-    expect(screen.getByText('Emergencia Hemorragia Anteparto')).toBeTruthy();
-    expect(screen.getByText('Emergencia Prolapso de Cordón')).toBeTruthy();
     expect(screen.getByLabelText('Nuevo paciente')).toBeTruthy();
     expect(screen.getByText('Nuevo Paciente')).toBeTruthy();
+    expect(screen.getByTestId('ap-open-visits')).toBeTruthy();
   });
 
-  it.each([
-    'Botón de emergencia, Emergencia Hemorragia Anteparto',
-    'Botón de emergencia, Emergencia Prolapso de Cordón',
-  ])('shows a brief "Próximamente" notice when pressing %s', async (label) => {
+  // CA-HU-01-08: la emergencia no es motivo de ingreso; sus protocolos se abren dentro de la visita.
+  it('does not offer emergency buttons on the home screen', async () => {
     await renderScreen(<HomeScreen />);
+    expect(screen.queryByText('¿Necesita ayuda de emergencia?')).toBeNull();
+    expect(screen.queryByText('Emergencia Hemorragia Anteparto')).toBeNull();
+    expect(screen.queryByText('Emergencia Prolapso de Cordón')).toBeNull();
+    expect(screen.queryByLabelText(/Botón de emergencia/)).toBeNull();
     expect(screen.queryByText('Próximamente')).toBeNull();
-    await fireEvent.press(screen.getByLabelText(label));
-    expect(screen.getByText('Próximamente')).toBeTruthy();
   });
 
   it('opens the new AP visit from the existing patient entry', async () => {
