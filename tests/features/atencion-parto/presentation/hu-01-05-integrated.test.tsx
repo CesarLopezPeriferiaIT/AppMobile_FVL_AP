@@ -63,8 +63,6 @@ const fetal = {
   aceleraciones: 'Presentes',
   desaceleraciones: 'Ninguna',
 };
-const triage = { sangrado_tamizaje: false, prolapso_tamizaje: false };
-const gyn = { contracciones_10: 3, duracion_contracciones: 40, dilatacion: 4 };
 const selectionFields = new Set([
   'presentacion',
   'categoria_fetal',
@@ -128,7 +126,7 @@ it('HU-01/02/04/05 captures through real forms and HU-03 resumes after closing a
   };
   try {
     for (const sql of visitMigrations[0]!.statements) connection.sqlite.exec(sql);
-    for (const input of [eligible, admission, vitals, fetal, triage, gyn]) {
+    for (const input of [eligible, admission, vitals, fetal]) {
       const save = jest.fn(async (fields: Capture) => {
         const result = await saveVisitStep(
           connection.repository,
@@ -172,9 +170,10 @@ it('HU-01/02/04/05 captures through real forms and HU-03 resumes after closing a
       expect(await connection.repository.nextOperation()).toEqual(pending);
       expect(await resumeVisit(connection.repository, visit.id)).toEqual(visit);
     }
+    // HU-05 (bienestar fetal) cierra el ingreso del bloque HU-01 a HU-05.
     expect(visit).toMatchObject({
-      revision: 6,
-      screen: 'P-04',
+      revision: 4,
+      screen: 'P-05',
       completed: true,
       closed: false,
       eligible: true,
@@ -184,17 +183,16 @@ it('HU-01/02/04/05 captures through real forms and HU-03 resumes after closing a
       ...admission,
       ...vitals,
       ...fetal,
-      ...triage,
-      ...gyn,
       edad_anios: 26,
       paridad: 'Nulípara',
       tipo_paciente: 'Embarazada',
-      tamizaje: 'Ambos negativos',
     });
+    expect(visit.fields).not.toHaveProperty('sangrado_tamizaje');
+    expect(visit.fields).not.toHaveProperty('dilatacion');
     expect(await connection.repository.list()).toHaveLength(1);
     expect(
       connection.sqlite.prepare('SELECT COUNT(*) AS count FROM ap_operation').get(),
-    ).toMatchObject({ count: 6 });
+    ).toMatchObject({ count: 4 });
     // A server-confirmed closed visit must leave the active list and cannot resume.
     const closed = { ...visit, closed: true };
     connection.sqlite
@@ -221,7 +219,7 @@ it('HU-03 persists a pending closure across SQLite reopen and closes locally as 
     ruleSetId: rules.ruleSetId,
     openedAt: now(),
     updatedAt: now(),
-    screen: 'P-04',
+    screen: 'P-05',
     revision: 0,
     fields: { eg_semanas: 38, eg_dias: 2 },
     eligible: true,
@@ -242,7 +240,7 @@ it('HU-03 persists a pending closure across SQLite reopen and closes locally as 
         payload: {
           episodeId: visit.episodeId,
           openedAt: visit.openedAt,
-          screenId: 'P-04',
+          screenId: 'P-05',
           fields: visit.fields,
           ruleSetId: visit.ruleSetId,
         },
@@ -357,8 +355,7 @@ it.each([
   ['P-02', { ...admission, fecha_nacimiento: '2099-01-01' }],
   ['P-03', { ...vitals, spo2: null }],
   ['P-03', { ...vitals, tas: 80, tad: 90 }],
-  ['P-04', { ...gyn, contracciones_10: 9 }],
-  ['P-04', { ...gyn, dilatacion: null }],
+  ['P-05', { ...fetal, fcf: null }],
 ] as const)('rejects invalid capture on %s before persistence', (step, input) => {
   expect(rules.evaluate(step, input).errors.length).toBeGreaterThan(0);
 });
@@ -468,16 +465,26 @@ it('edits a previous intake stage with real rules and SQLite, recalculates age a
         'P-02',
       ),
     ).rejects.toThrow('VISIT_NOT_EDITABLE');
-    for (const input of [vitals, fetal, triage, gyn]) {
+    await expect(
+      saveVisitStep(
+        connection.repository,
+        rules,
+        { ...visit, screen: 'P-06' },
+        { sangrado_tamizaje: false, prolapso_tamizaje: false },
+        newId,
+        now,
+      ),
+    ).rejects.toThrow('VISIT_STEP_NOT_EDITABLE');
+    for (const input of [vitals, fetal]) {
       const result = await saveVisitStep(connection.repository, rules, visit, input, newId, now);
       expect(result.kind).toBe('saved');
       if (result.kind === 'saved') visit = result.visit;
     }
     expect(visit).toMatchObject({
-      revision: 8,
-      screen: 'P-04',
+      revision: 6,
+      screen: 'P-05',
       completed: true,
-      fields: { fecha_nacimiento: '1999-05-10', edad_anios: 27, ...gyn },
+      fields: { fecha_nacimiento: '1999-05-10', edad_anios: 27, ...fetal },
     });
     expect(await connection.repository.get(visit.id)).toEqual(visit);
   } finally {

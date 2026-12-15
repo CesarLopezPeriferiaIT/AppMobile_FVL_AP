@@ -107,4 +107,9 @@ describe('registered data helpers', () => {
     const sections = sectionsOf({ categoria_fetal: 'I' });
     expect(sections.map((section) => section.screen)).toEqual(['P-05']);
   });
+
+  it('keeps the data of a visit saved before the renumbering in clinical order', () => {
+    const sections = sectionsOf({ categoria_fetal: 'I', sangrado_tamizaje: false, dilatacion: 4 });
+    expect(sections.map((section) => section.screen)).toEqual(['P-05', 'P-06', 'P-04']);
+  });
 });

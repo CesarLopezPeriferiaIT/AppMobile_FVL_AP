@@ -10,7 +10,7 @@ import type { VisitOperation } from '../../../../src/features/atencion-parto/dom
 const now = '2026-12-03T12:00:00Z';
 const visit: Visit = {
   id: 'visit', episodeId: 'episode', subject: 'user', siteId: 'site', ruleSetId: 'rules',
-  openedAt: '2026-12-03T08:00:00Z', updatedAt: '2026-12-03T08:00:00Z', screen: 'P-04',
+  openedAt: '2026-12-03T08:00:00Z', updatedAt: '2026-12-03T08:00:00Z', screen: 'P-05',
   revision: 2, fields: { eg_semanas: 38, eg_dias: 2 }, eligible: true,
   completed: true, closed: false, serverVersion: null,
 };

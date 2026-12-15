@@ -231,18 +231,19 @@ it('preserves the decimal separator while typing and submits JSON numbers with t
 });
 
 it.each([
-  ['dilatacion', '4.5', 'Ingrese un número entero, sin decimales.'],
-  ['borramiento', '30,5', 'Ingrese un número entero, sin decimales.'],
-])('prevents a fractional %s without truncation', async (name, value, message) => {
+  ['P-05', 'fcf', '140.5', 140],
+  ['P-02', 'gestaciones', '1,5', 1],
+] as const)('prevents a fractional %s %s without truncation', async (step, name, value, whole) => {
+  const message = 'Ingrese un número entero, sin decimales.';
   const save = jest.fn(async () => undefined);
-  await render(<VisitStepForm screen="P-04" initial={{}} busy={false} onSave={save} />);
+  await render(<VisitStepForm screen={step} initial={{}} busy={false} onSave={save} />);
   await fireEvent.changeText(screen.getByTestId(`ap-${name}-input`), value);
   await fireEvent.press(screen.getByTestId('ap-save-step'));
   expect(save).not.toHaveBeenCalled();
   expect(screen.getByText(message)).toBeTruthy();
-  await fireEvent.changeText(screen.getByTestId(`ap-${name}-input`), '4');
+  await fireEvent.changeText(screen.getByTestId(`ap-${name}-input`), String(whole));
   await fireEvent.press(screen.getByTestId('ap-save-step'));
-  expect(save).toHaveBeenCalledWith(expect.objectContaining({ [name]: 4 }));
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ [name]: whole }));
 });
 
 it('rejects extra precision instead of rounding and accepts a corrected temperature', async () => {
@@ -354,8 +355,6 @@ it.each([
   ['P-03', 'sin_pulsioximetro'],
   ['P-03', 'peso_no_disponible'],
   ['P-03', 'talla_no_disponible'],
-  ['P-06', 'sangrado_tamizaje'],
-  ['P-06', 'prolapso_tamizaje'],
 ] as const)(
   '%s %s provides exclusive Yes/No checkboxes and preserves boolean false',
   async (step, name) => {

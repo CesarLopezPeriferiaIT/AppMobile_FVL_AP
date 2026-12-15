@@ -148,28 +148,35 @@ it.each(['GO_BACK', 'POP'])(
   },
 );
 
+const fetalFields: Capture = {
+  fcf: 140,
+  variabilidad: 'Normal',
+  aceleraciones: 'Presentes',
+  desaceleraciones: 'Ninguna',
+  categoria_fetal: 'I',
+};
+
 it('can consult all preceding stages after HU-05 is complete without reopening the episode for writes', async () => {
   const owner = build({
-    screen: 'P-04',
+    screen: 'P-05',
     completed: true,
-    revision: 6,
-    fields: {
-      ...savedFields,
-      contracciones_10: 3,
-      duracion_contracciones: 40,
-      dilatacion: 4,
-      sangrado_tamizaje: false,
-      prolapso_tamizaje: false,
-    },
+    revision: 4,
+    fields: { ...savedFields, ...fetalFields },
   });
   await render(<VisitScreen open={owner.open} />);
-  await screen.findByTestId('ap-dilatacion-input');
-  expect(screen.getByTestId('ap-dilatacion-input').props.value).toBe('4');
-  for (let step = 0; step < 4; step++)
+  await screen.findByTestId('ap-fcf-input');
+  expect(screen.getByTestId('ap-fcf-input').props.value).toBe('140');
+  expect(screen.getByText('Paso 4 de 4')).toBeTruthy();
+  expect(
+    screen.getByText(
+      'Ingreso inicial guardado. La visita permanece activa para consulta y cierre posterior.',
+    ),
+  ).toBeTruthy();
+  for (let step = 0; step < 2; step++)
     await fireEvent.press(screen.getByTestId('ap-previous-step'));
   expect(screen.getByText('Consulta de datos guardados: Admisión.')).toBeTruthy();
-  for (let step = 0; step < 4; step++) await fireEvent.press(screen.getByTestId('ap-review-next'));
-  expect(screen.getByTestId('ap-dilatacion-input').props.value).toBe('4');
+  for (let step = 0; step < 2; step++) await fireEvent.press(screen.getByTestId('ap-review-next'));
+  expect(screen.getByTestId('ap-fcf-input').props.value).toBe('140');
   expect(screen.queryByTestId('ap-save-step')).toBeNull();
   expect(owner.save).not.toHaveBeenCalled();
   expect(owner.visit.completed).toBe(true);
@@ -200,28 +207,36 @@ it('keeps save-and-continue working after editing an earlier stage', async () =>
   expect(screen.getByTestId('ap-tas-input').props.editable).toBe(true);
 });
 
-it('preserves the emergency branch and referral draft while consulting previous triage', async () => {
-  const owner = build({
-    screen: 'P-09',
-    completed: true,
-    fields: { ...savedFields, sangrado_tamizaje: true, prolapso_tamizaje: false },
-  });
-  await render(<VisitScreen open={owner.open} />);
-  await screen.findByTestId('ap-emergency-referral-time');
-  await fireEvent.changeText(
-    screen.getByTestId('ap-emergency-referral-time'),
-    '2026-12-09T09:00:00-05:00',
-  );
-  await fireEvent.press(screen.getByTestId('ap-previous-step'));
-  expect(screen.queryByTestId('ap-emergency-close-referral')).toBeNull();
-  expect(screen.queryByTestId('ap-save-step')).toBeNull();
-  await fireEvent.press(screen.getByTestId('ap-review-next'));
-  expect(screen.getByTestId('ap-emergency-referral-time').props.value).toBe(
-    '2026-12-09T09:00:00-05:00',
-  );
-  expect(owner.visit.screen).toBe('P-09');
-  expect(owner.save).not.toHaveBeenCalled();
-});
+it.each([
+  ['P-06', false, { sangrado_tamizaje: false }],
+  ['P-04', false, { sangrado_tamizaje: false, prolapso_tamizaje: false, dilatacion: 4 }],
+  ['P-09', true, { sangrado_tamizaje: true, emergencia_abierta: true }],
+] as const)(
+  'opens a visit saved beyond HU-05 on %s as a completed intake in consultation mode',
+  async (stored, completed, extra) => {
+    const owner = build({
+      screen: stored,
+      completed,
+      revision: 6,
+      fields: { ...savedFields, ...fetalFields, ...extra },
+    });
+    await render(<VisitScreen open={owner.open} />);
+    await screen.findByTestId('ap-fcf-input');
+    expect(screen.getByText('Consulta de datos guardados: Bienestar fetal.')).toBeTruthy();
+    expect(screen.queryByTestId('ap-save-step')).toBeNull();
+    expect(screen.queryByTestId('ap-emergency-close-referral')).toBeNull();
+    expect(
+      screen.getByText(
+        'Ingreso inicial guardado. La visita permanece activa para consulta y cierre posterior.',
+      ),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('ap-previous-step'));
+    expect(
+      screen.getByText('Consulta de datos guardados: Signos vitales y antropometría.'),
+    ).toBeTruthy();
+    expect(owner.save).not.toHaveBeenCalled();
+  },
+);
 
 it('allows non-back route replacement so session navigation is not trapped', async () => {
   const owner = build();

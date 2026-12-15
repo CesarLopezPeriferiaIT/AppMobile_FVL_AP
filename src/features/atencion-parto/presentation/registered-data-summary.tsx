@@ -19,8 +19,10 @@ import { formatDateOnlyForDisplay, formatDateTimeForDisplay } from './date-only'
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 type Value = Capture[string];
 
-// Orden clínico de las secciones: el flujo de ingreso y luego las rutas posteriores.
-const SECTION_ORDER: readonly ScreenId[] = [...INTAKE_FLOW, 'P-07', 'P-09', 'P-22'];
+// Orden clínico de las secciones (Variables clínicas v3): el ingreso de este bloque y luego
+// tamizaje (HU-06), evaluación ginecológica (HU-07) y rutas posteriores. Así una visita guardada
+// antes de la renumeración conserva a la vista todos sus datos.
+const SECTION_ORDER: readonly ScreenId[] = [...INTAKE_FLOW, 'P-06', 'P-04', 'P-07', 'P-09', 'P-22'];
 
 const SECTION_ICON: Readonly<Partial<Record<ScreenId, IconName>>> = {
   'P-01': 'clipboard-check-outline',

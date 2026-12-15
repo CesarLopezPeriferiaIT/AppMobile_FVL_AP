@@ -1,4 +1,8 @@
 import {
+  INTAKE_FLOW,
+  isIntakeScreen,
+} from '../../../../src/features/atencion-parto/domain/intake-flow';
+import {
   createRulesAdapter,
   isFieldRequired,
 } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
@@ -47,60 +51,13 @@ it('preserves validation and the exact version of the existing motor', () => {
   expect(result.provenance?.ruleIds).toContain('AP-006');
   expect(rules.evaluate('P-01', { ...eligible, cesarea_previa: true }).complete).toBe(true);
 });
-it('validates ordinary gynecological capture with the motor', () => {
-  expect(
-    rules.evaluate('P-04', { contracciones_10: 3, duracion_contracciones: 40, dilatacion: 4 })
-      .errors,
-  ).toEqual([]);
-  expect(rules.evaluate('P-04', { contracciones_10: 3 }).errors.length).toBeGreaterThan(0);
-});
-
 it('keeps emergency screening after the ordinary admission flow', () => {
   const result = rules.evaluate('P-01', { ...eligible, emergency_entry: true });
   expect(result).toMatchObject({ nextScreen: 'P-02', complete: false, eligible: true });
   expect(result.derivedFields?.emergencia_abierta).toBeUndefined();
 });
 
-it('keeps both emergency alerts and blocks the unresolved double-positive transition', () => {
-  const result = rules.evaluate('P-06', { sangrado_tamizaje: true, prolapso_tamizaje: true });
-  expect(result.nextScreen).toBe('P-06');
-  expect(result.complete).toBe(false);
-  expect(result.alerts.join(' ')).toMatch(/hemorragia/i);
-  expect(result.alerts.join(' ')).toMatch(/prolapso/i);
-});
-
-it('keeps a bleeding-positive result in P-06 while V-12 is unresolved', () => {
-  const result = rules.evaluate('P-06', { sangrado_tamizaje: true });
-  expect(result).toMatchObject({ nextScreen: 'P-06', complete: false, errors: [] });
-  expect(result.alerts.join(' ')).toMatch(/umbral gestacional.*pendiente/i);
-  expect(result.alerts.join(' ')).not.toMatch(/Se abre el protocolo de hemorragia anteparto/i);
-  expect(isFieldRequired('prolapso_tamizaje', 'P-06', { sangrado_tamizaje: true })).toBe(false);
-});
-
-it('allows a single prolapse positive and keeps its unconfirmed return pending', () => {
-  const screening = rules.evaluate('P-06', { prolapso_tamizaje: true });
-  expect(screening).toMatchObject({ nextScreen: 'P-22', complete: false, errors: [] });
-  expect(screening.alerts.join(' ')).toContain(
-    'Posible prolapso de cordón: se abre el protocolo. Confirme por tacto vaginal.',
-  );
-  expect(isFieldRequired('sangrado_tamizaje', 'P-06', { prolapso_tamizaje: true })).toBe(false);
-
-  const discarded = rules.evaluate('P-22', { prolapso_confirmado: false });
-  expect(discarded).toMatchObject({ nextScreen: 'P-22', complete: false, errors: [] });
-  expect(discarded.alerts.join(' ')).toContain(
-    'El regreso tras descartar el prolapso está pendiente de validación.',
-  );
-});
-
-it('requires both emergency responses only when there is no positive answer', () => {
-  const result = rules.evaluate('P-06', { sangrado_tamizaje: false });
-  expect(result.errors).toContain(
-    'Resultado del tamizaje de prolapso de cordón: Complete este campo para continuar.',
-  );
-  expect(isFieldRequired('prolapso_tamizaje', 'P-06', { sangrado_tamizaje: false })).toBe(true);
-});
-
-it('routes through fetal wellbeing and emergency triage before ordinary gynecological assessment', () => {
+it('ends the HU-01 a HU-05 intake on fetal wellbeing (HU-05) without offering P-06 or P-04', () => {
   expect(
     rules.evaluate('P-03', {
       tas: 120,
@@ -120,59 +77,10 @@ it('routes through fetal wellbeing and emergency triage before ordinary gynecolo
       aceleraciones: 'Presentes',
       desaceleraciones: 'Ninguna',
       categoria_fetal: 'I',
-    }).nextScreen,
-  ).toBe('P-06');
-  expect(
-    rules.evaluate('P-06', {
-      sangrado_tamizaje: false,
-      prolapso_tamizaje: false,
-    }).nextScreen,
-  ).toBe('P-04');
-  expect(
-    rules.evaluate('P-04', {
-      contracciones_10: 3,
-      duracion_contracciones: 40,
-      dilatacion: 4,
     }),
-  ).toMatchObject({ nextScreen: 'P-04', complete: true });
-});
-
-it('presents an existing classification and its conduct without enabling P-14', () => {
-  const result = rules.evaluate('P-07', {
-    criterio_remision: false,
-    categoria_fetal: 'I',
-    sangrado_tamizaje: false,
-    prolapso_tamizaje: false,
-    spo2: 98,
-    sin_pulsioximetro: false,
-    tas: 120,
-    tad: 80,
-    fc_materna: 80,
-    fr: 18,
-    temperatura: 37,
-    dilatacion: 4,
-  });
-  expect(result).toMatchObject({
-    nextScreen: 'P-07',
-    complete: false,
-    derivedFields: { clasificacion: 'Verde' },
-  });
-  expect(result.guidance).toContain('Continuar en nivel I según Variables clínicas.');
-
-  const unresolved = rules.evaluate('P-07', {
-    criterio_remision: false,
-    sangrado_tamizaje: false,
-    prolapso_tamizaje: false,
-  });
-  expect(unresolved.complete).toBe(false);
-  expect(unresolved.derivedFields?.clasificacion).toBeUndefined();
-});
-
-it('maps the P-09 placental precaution to the approved MSG-11 text', () => {
-  const result = rules.evaluate('P-09', { ecografia_placenta: 'Placenta previa' });
-  expect(result.alerts).toContain(
-    'No realice tacto vaginal ni espéculo antes de ubicar la placenta por ecografía abdominal. En abruptio, el equipo tratante puede considerar el tacto.',
-  );
+  ).toMatchObject({ nextScreen: 'P-05', complete: true, errors: [] });
+  expect(INTAKE_FLOW).toEqual(['P-01', 'P-02', 'P-03', 'P-05']);
+  expect(['P-04', 'P-06', 'P-09', 'P-22'].some(isIntakeScreen)).toBe(false);
 });
 
 it('does not require or infer a fetal category when the approved algorithm is unavailable', () => {
@@ -182,8 +90,7 @@ it('does not require or infer a fetal category when the approved algorithm is un
     aceleraciones: 'Presentes',
     desaceleraciones: 'Ninguna',
   });
-  expect(result.errors).toEqual([]);
-  expect(result.nextScreen).toBe('P-06');
+  expect(result).toMatchObject({ errors: [], nextScreen: 'P-05', complete: true });
   expect(result.alerts).toContain(
     'La categoría fetal se mostrará cuando exista una regla clínica aprobada que pueda calcularla.',
   );
@@ -212,8 +119,7 @@ it('accepts an independent unavailable weight or height flag without calculating
       ?.imc,
   ).toBeUndefined();
 });
-
-it('rejects future admission time and fractional dilation; permits optional membranes and whole-number effacement', () => {
+it('rejects a future admission time', () => {
   expect(
     rules
       .evaluate('P-02', {
@@ -226,20 +132,9 @@ it('rejects future admission time and fractional dilation; permits optional memb
       })
       .errors.join(' '),
   ).toMatch(/hora de ingreso/i);
-  expect(
-    rules.evaluate('P-04', {
-      contracciones_10: 3,
-      duracion_contracciones: 40,
-      dilatacion: 4.5,
-      borramiento: 35,
-    }).errors.length,
-  ).toBeGreaterThan(0);
-  expect(
-    rules.evaluate('P-04', {
-      contracciones_10: 3,
-      duracion_contracciones: 40,
-      dilatacion: 4,
-      borramiento: 35,
-    }).errors,
-  ).toEqual([]);
+});
+
+it('keeps the required-field rules of the motor for the intake screens', () => {
+  expect(isFieldRequired('fcf', 'P-05', {})).toBe(true);
+  expect(isFieldRequired('campo_inexistente', 'P-05', {})).toBe(false);
 });

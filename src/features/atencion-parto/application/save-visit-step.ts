@@ -1,5 +1,5 @@
 import type { VisitRepository, VisitResources } from './ports';
-import { INTAKE_FLOW } from '../domain/intake-flow';
+import { INTAKE_FLOW, isIntakeScreen } from '../domain/intake-flow';
 import type { Capture, ScreenId, Visit } from '../domain/visit';
 
 export async function saveVisitStep(
@@ -12,6 +12,9 @@ export async function saveVisitStep(
   screen: ScreenId = visit.screen,
 ) {
   if (visit.closed || visit.completed) throw new Error('VISIT_NOT_EDITABLE');
+  // Visitas guardadas fuera del ingreso de este bloque (P-06/P-04/P-09/P-22) quedan en consulta.
+  if (!isIntakeScreen(visit.screen) || !isIntakeScreen(screen))
+    throw new Error('VISIT_STEP_NOT_EDITABLE');
   if (screen !== visit.screen) {
     if (visit.fields.emergencia_abierta === true) throw new Error('VISIT_STEP_NOT_EDITABLE');
     const current = INTAKE_FLOW.findIndex((step) => step === visit.screen);

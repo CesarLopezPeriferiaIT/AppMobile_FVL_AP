@@ -7,12 +7,12 @@ import {
   View,
   type ScrollViewInstance,
 } from 'react-native';
-import { Button, IconButton, Text, TextInput } from 'react-native-paper';
+import { Button, IconButton, Text } from 'react-native-paper';
 import { useLocalSearchParams, usePreventRemove, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, designTokens } from '../../../core/theme';
 import type { Capture, ScreenId, Visit } from '../domain/visit';
-import { INTAKE_FLOW } from '../domain/intake-flow';
+import { INTAKE_FLOW, isIntakeScreen } from '../domain/intake-flow';
 import { laborPhase } from '../domain/visit';
 import type { VisitClosure } from '../application/visit-lifecycle';
 import { getVisitServices, type VisitServices } from '../infrastructure/visit-services';
@@ -45,7 +45,6 @@ export function VisitScreen({
   const [message, setMessage] = useState('Preparando la visita…');
   const [busy, setBusy] = useState(false);
   const [delivery, setDelivery] = useState<{ id: string; label: string }>();
-  const [closureAt, setClosureAt] = useState('');
   const [drafts, setDrafts] = useState<Partial<Record<ScreenId, Capture>>>({});
   const services = useRef<VisitServices | null>(null);
   const saving = useRef(false);
@@ -66,11 +65,6 @@ export function VisitScreen({
         setVisit(restored);
         setReviewScreen(null);
         setAllowExit(false);
-        setClosureAt(
-          typeof restored?.fields.hora_salida_traslado === 'string'
-            ? restored.fields.hora_salida_traslado
-            : '',
-        );
         setMessage(restored ? '' : 'La visita no está disponible para esta cuenta.');
       })
       .catch((error: unknown) => {
@@ -140,9 +134,6 @@ export function VisitScreen({
         });
         setVisit(result.visit);
         setReviewScreen(null);
-        if (typeof result.visit.fields.hora_salida_traslado === 'string') {
-          setClosureAt(result.visit.fields.hora_salida_traslado);
-        }
         setMessage(
           [
             'Guardado en este dispositivo. Pendiente de sincronizar.',
@@ -166,57 +157,34 @@ export function VisitScreen({
       const updated = await services.current.closeVisit(visit, closure);
       setVisit(updated);
       setMessage('Cierre guardado en este dispositivo. Pendiente de sincronizar.');
-    } catch (error) {
-      setMessage(
-        error instanceof Error && error.message === 'INVALID_CLOSURE_DATETIME'
-          ? 'Registre una fecha y hora válida, no futura, para confirmar la remisión.'
-          : 'No se pudo guardar el cierre. La visita conserva sus datos para reintentar.',
-      );
+    } catch {
+      setMessage('No se pudo guardar el cierre. La visita conserva sus datos para reintentar.');
     } finally {
       setBusy(false);
     }
   }
 
-  const bothEmergenciesPositive =
-    visit?.screen === 'P-06' &&
-    visit.fields.sangrado_tamizaje === true &&
-    visit.fields.prolapso_tamizaje === true;
-  const emergencyScreen = visit?.screen === 'P-09' || visit?.screen === 'P-22';
+  // Una visita guardada antes de la renumeración más allá de P-05 se presenta como ingreso
+  // completo en modo consulta: conserva sus datos y no se edita en este bloque.
+  const beyondScope = Boolean(visit && !isIntakeScreen(visit.screen));
+  const intakeDone = Boolean(visit && (visit.completed || beyondScope));
+  const currentScreen: ScreenId | undefined = visit
+    ? beyondScope
+      ? INTAKE_FLOW[INTAKE_FLOW.length - 1]
+      : visit.screen
+    : undefined;
   const noEligible =
-    visit?.eligible === false &&
-    visit.completed &&
-    visit.closed === false &&
-    visit.fields.emergencia_abierta !== true;
-  const screenNote = visit ? formDefinitions.pantallas[visit.screen]?.nota : undefined;
-  const transferAt =
-    closureAt ||
-    (typeof visit?.fields.hora_salida_traslado === 'string'
-      ? visit.fields.hora_salida_traslado
-      : '');
-  const displayedScreen = reviewScreen ?? visit?.screen;
-  const stepIndex = displayedScreen
-    ? INTAKE_FLOW.indexOf(displayedScreen as (typeof INTAKE_FLOW)[number])
-    : -1;
+    visit?.eligible === false && visit.completed && visit.closed === false && !beyondScope;
+  const displayedScreen = reviewScreen ?? currentScreen;
+  const stepIndex = INTAKE_FLOW.findIndex((step) => step === displayedScreen);
   const reviewing = Boolean(reviewScreen);
-  const editingPrevious = Boolean(
-    reviewing &&
-    visit &&
-    !visit.closed &&
-    !visit.completed &&
-    INTAKE_FLOW.some((step) => step === visit.screen),
-  );
+  const editingPrevious = Boolean(reviewing && visit && !visit.closed && !intakeDone);
   const previousScreen: ScreenId | null =
-    visit && !visit.closed
-      ? stepIndex > 0
-        ? INTAKE_FLOW[stepIndex - 1]
-        : displayedScreen === 'P-09' || displayedScreen === 'P-22'
-          ? 'P-06'
-          : null
-      : null;
+    visit && !visit.closed && stepIndex > 0 ? INTAKE_FLOW[stepIndex - 1] : null;
 
   function showStep(screen: ScreenId | null) {
     Keyboard.dismiss();
-    setReviewScreen(screen === visit?.screen ? null : screen);
+    setReviewScreen(screen === currentScreen ? null : screen);
     scroll.current?.scrollTo({ y: 0, animated: true });
   }
   function goBack() {
@@ -232,9 +200,7 @@ export function VisitScreen({
       setAllowExit(true);
       router.replace('/dashboard');
     };
-    const hasDraft =
-      Object.keys(drafts).length > 0 ||
-      Boolean(closureAt && closureAt !== visit?.fields.hora_salida_traslado && !visit?.closed);
+    const hasDraft = Object.keys(drafts).length > 0;
     if (hasDraft) {
       Alert.alert(
         '¿Volver al inicio?',
@@ -250,9 +216,7 @@ export function VisitScreen({
   }
   function reviewNext() {
     if (!visit || busy) return;
-    const next =
-      displayedScreen === 'P-06' && emergencyScreen ? visit.screen : INTAKE_FLOW[stepIndex + 1];
-    showStep(next ?? null);
+    showStep(INTAKE_FLOW[stepIndex + 1] ?? null);
   }
   usePreventRemove(!allowExit && (busy || previousScreen !== null), ({ data, repeat }) => {
     if (data.action.type !== 'GO_BACK' && data.action.type !== 'POP') {
@@ -331,14 +295,7 @@ export function VisitScreen({
       <Text style={styles.statusText} accessibilityLiveRegion="polite">
         {reviewing && !editingPrevious ? '' : message}
       </Text>
-      {bothEmergenciesPositive && !reviewing ? (
-        <Text style={styles.criticalNotice} accessibilityRole="alert">
-          Los dos tamizajes son positivos. Se guardaron ambas alertas. La priorización y navegación
-          simultáneas requieren una instrucción clínica aprobada; la app conserva este paso sin
-          alterar las respuestas.
-        </Text>
-      ) : null}
-      {visit && !visit.completed && !bothEmergenciesPositive && (
+      {visit && !intakeDone && (
         <View
           style={reviewing ? styles.hidden : undefined}
           accessibilityElementsHidden={reviewing}
@@ -354,9 +311,7 @@ export function VisitScreen({
           />
         </View>
       )}
-      {visit &&
-      displayedScreen &&
-      (reviewing || (visit.completed && !visit.closed && !noEligible && !emergencyScreen)) ? (
+      {visit && displayedScreen && (reviewing || (intakeDone && !visit.closed && !noEligible)) ? (
         <View style={styles.resultCard}>
           <Text style={styles.contextDetail}>
             {editingPrevious ? 'Editar datos' : 'Consulta de datos guardados'}:{' '}
@@ -402,51 +357,11 @@ export function VisitScreen({
           </Button>
         </View>
       ) : null}
-      {visit?.completed && emergencyScreen && !reviewing ? (
-        <View style={styles.resultCard}>
-          {screenNote ? <Text style={styles.contextDetail}>{screenNote}</Text> : null}
-          <Text style={styles.resultText}>
-            La emergencia queda abierta y la visita permanece activa hasta registrar la remisión.
-          </Text>
-          <TextInput
-            mode="outlined"
-            label="Hora de salida del traslado"
-            placeholder="AAAA-MM-DDTHH:mm:ssZ"
-            value={closureAt}
-            disabled={busy}
-            testID="ap-emergency-referral-time"
-            outlineColor={colors.border}
-            activeOutlineColor={colors.primary}
-            outlineStyle={styles.inputOutline}
-            textColor={colors.text}
-            style={styles.input}
-            onChangeText={setClosureAt}
-          />
-          <Button
-            mode="contained"
-            buttonColor={colors.primary}
-            textColor={colors.surface}
-            disabled={busy || !transferAt}
-            testID="ap-emergency-close-referral"
-            style={styles.primaryButton}
-            contentStyle={styles.controlContent}
-            onPress={() => {
-              void closeCurrent({ kind: 'referral', at: transferAt });
-            }}
-          >
-            Registrar remisión y cerrar
-          </Button>
-          <Text style={styles.contextDetail}>
-            Contacto de Hospital Padrino: consulte el directorio institucional vigente. El contacto
-            telefónico aún no viene en los recursos verificados de esta build.
-          </Text>
-        </View>
-      ) : null}
       {visit?.closed ? (
         <Text style={styles.statusCard}>
           Cierre guardado en este dispositivo. Pendiente de sincronizar.
         </Text>
-      ) : visit?.completed && !noEligible && !emergencyScreen ? (
+      ) : intakeDone && !noEligible ? (
         <Text style={styles.statusCard}>
           Ingreso inicial guardado. La visita permanece activa para consulta y cierre posterior.
         </Text>
@@ -521,14 +436,6 @@ const styles = StyleSheet.create({
   progressSegment: { height: 4, flex: 1, borderRadius: 4, backgroundColor: colors.border },
   progressSegmentDone: { backgroundColor: colors.primary },
   statusText: { color: colors.muted, fontSize: designTokens.typography.bodySize, lineHeight: 22 },
-  criticalNotice: {
-    padding: designTokens.space.md,
-    borderRadius: 13,
-    backgroundColor: colors.criticalBackground,
-    color: colors.critical,
-    fontSize: designTokens.typography.bodySize,
-    lineHeight: 22,
-  },
   resultCard: {
     gap: designTokens.space.sm,
     padding: designTokens.space.md,
@@ -540,8 +447,6 @@ const styles = StyleSheet.create({
   resultText: { color: colors.text, fontSize: designTokens.typography.bodySize, lineHeight: 22 },
   primaryButton: { borderRadius: designTokens.radius.button, margin: 0 },
   controlContent: { minHeight: designTokens.control.minHeight },
-  input: { minHeight: designTokens.control.minHeight, backgroundColor: colors.surface },
-  inputOutline: { borderRadius: designTokens.radius.input },
   statusCard: {
     padding: designTokens.space.md,
     borderRadius: 13,
