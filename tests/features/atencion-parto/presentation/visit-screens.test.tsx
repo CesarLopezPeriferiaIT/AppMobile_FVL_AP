@@ -79,6 +79,8 @@ it.each([
   await render(<ActiveVisitsScreen open={open} />);
   expect(await screen.findByTestId('ap-visit-visit-continuity')).toBeTruthy();
   expect(Boolean(screen.queryByText(/¿La paciente sigue en atención\?/))).toBe(expected);
+  // HU-PROP-006: «Módulos clínicos» está oculto por solicitud del usuario (2026-12-15).
+  expect(screen.queryByText('Módulos clínicos')).toBeNull();
 });
 
 it('captures typed eligibility values and preserves explicit No answers', async () => {

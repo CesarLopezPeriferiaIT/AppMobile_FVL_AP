@@ -167,6 +167,8 @@ it('can consult all preceding stages after HU-05 is complete without reopening t
   await screen.findByTestId('ap-fcf-input');
   expect(screen.getByTestId('ap-fcf-input').props.value).toBe('140');
   expect(screen.getByText('Paso 4 de 4')).toBeTruthy();
+  // HU-PROP-006: «Módulos clínicos» está oculto por solicitud del usuario (2026-12-15).
+  expect(screen.queryByText('Módulos clínicos')).toBeNull();
   expect(
     screen.getByText(
       'Ingreso inicial guardado. La visita permanece activa para consulta y cierre posterior.',
