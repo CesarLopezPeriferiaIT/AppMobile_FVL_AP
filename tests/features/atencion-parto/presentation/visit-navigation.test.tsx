@@ -166,6 +166,8 @@ it('can consult all preceding stages after HU-07 (gynecological assessment) is c
   await render(<VisitScreen open={owner.open} />);
   await screen.findByTestId('ap-dilatacion-input');
   expect(screen.getByTestId('ap-dilatacion-input').props.value).toBe('4');
+  // HU-PROP-006: «Módulos clínicos» está oculto por solicitud del usuario (2026-12-15).
+  expect(screen.queryByText('Módulos clínicos')).toBeNull();
   for (let step = 0; step < 4; step++)
     await fireEvent.press(screen.getByTestId('ap-previous-step'));
   expect(screen.getByText('Consulta de datos guardados: Admisión.')).toBeTruthy();

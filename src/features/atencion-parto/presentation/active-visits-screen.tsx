@@ -223,9 +223,11 @@ export function ActiveVisitsScreen({
       <Button mode="outlined" onPress={() => router.push('/atencion-parto/envios')}>
         Estado de envío
       </Button>
-      <Button mode="outlined" onPress={() => router.push('/atencion-parto/modulos')}>
-        Módulos clínicos
-      </Button>
+      {/* HU-PROP-006 · «Módulos clínicos» oculto temporalmente por solicitud del usuario (2026-12-15).
+          La ruta /atencion-parto/modulos y la sincronización se conservan. Para reactivar, quite este comentario.
+          <Button mode="outlined" onPress={() => router.push('/atencion-parto/modulos')}>
+            Módulos clínicos
+          </Button> */}
       <Button onPress={() => router.back()}>Volver</Button>
     </ScrollView>
   );
