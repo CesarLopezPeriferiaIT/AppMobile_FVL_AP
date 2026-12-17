@@ -26,6 +26,10 @@ export interface VisitOperation {
       readonly engineVersion?: string;
       readonly parametersVersion?: string;
     };
+    /** Conducta del motor para el paso (mat_ap_clasificacion.conducta). */
+    readonly guidance?: readonly string[];
+    /** Alertas del motor con código y nivel (mat_alerta). */
+    readonly alerts?: readonly { readonly code: string; readonly level: string }[];
   };
 }
 

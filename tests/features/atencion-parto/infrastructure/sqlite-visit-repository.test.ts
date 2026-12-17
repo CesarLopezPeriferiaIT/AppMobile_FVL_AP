@@ -179,6 +179,47 @@ it('recovers capture and original operation from the database after reopening th
   await reopened.close();
 });
 
+it('sends the motor conduct and coded alerts with the step for the mat_* projection', async () => {
+  const { repository } = setup();
+  await saveVisitStep(
+    repository,
+    {
+      ruleSetId: 'rules',
+      evaluate: () => ({
+        ...evaluation,
+        guidance: ['Continuar en nivel I según Variables clínicas.'],
+        alertRecords: [{ code: 'MSG-12', level: 'informativa' }],
+      }),
+    },
+    visit,
+    { eg_semanas: 38 },
+    () => 'op-alerts',
+    () => '2026-12-03T13:00:00Z',
+  );
+  expect((await repository.nextOperation())?.payload).toMatchObject({
+    guidance: ['Continuar en nivel I según Variables clínicas.'],
+    alerts: [{ code: 'MSG-12', level: 'informativa' }],
+  });
+  await repository.close();
+});
+
+it('sends empty conduct and alert lists when the motor gives none', async () => {
+  const { repository } = setup();
+  await saveVisitStep(
+    repository,
+    {
+      ruleSetId: 'rules',
+      evaluate: () => ({ ...evaluation, guidance: undefined, alertRecords: undefined }),
+    },
+    visit,
+    { eg_semanas: 38 },
+    () => 'op-empty',
+    () => '2026-12-03T13:00:00Z',
+  );
+  expect((await repository.nextOperation())?.payload).toMatchObject({ guidance: [], alerts: [] });
+  await repository.close();
+});
+
 it('preserves legacy events without using a later snapshot and delivers independent visits', async () => {
   const { database } = setup();
   for (const migration of visitMigrations.slice(1))
