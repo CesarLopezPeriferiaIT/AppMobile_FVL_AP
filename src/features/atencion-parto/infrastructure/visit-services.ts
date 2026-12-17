@@ -48,7 +48,11 @@ import {
   runVisitDatabaseTask,
 } from './sqlite-visit-repository';
 import { createProtectedVisitSync, type VisitSyncBinding } from './ap-sync-transport';
-import { getSyncProtectionProfile, protectDeviceOperation } from './sync-protection';
+import {
+  getSyncProtectionProfile,
+  protectDeviceOperation,
+  protectPlainOperation,
+} from './sync-protection';
 import { verifyOfflinePermit } from './offline-permit';
 import { createDeviceSyncTriggerSource } from '../../../core/sync/device-sync-trigger';
 import { prepareOfflineModules } from '../application/sync-offline-modules';
@@ -599,7 +603,8 @@ export const getVisitServices = createVisitPreparation({
   auth: getAuthServices,
   bindSync: async (context) => {
     if (authorizedSyncBinder) return authorizedSyncBinder(context);
-    if (getSyncProtectionProfile() === 'off') return null;
+    const profile = getSyncProtectionProfile();
+    if (profile === 'off') return null;
     const epoch = offlineEpoch;
     return {
       client: getAuthServices().httpClient,
@@ -607,7 +612,10 @@ export const getVisitServices = createVisitPreparation({
       isScopeCurrent: () =>
         offlineEpoch === epoch &&
         authenticationSessionState.getState().user?.id === context.subject,
-      protectOperation: (operation) => protectDeviceOperation(operation, context.subject),
+      protectOperation: (operation) =>
+        profile === 'device'
+          ? protectDeviceOperation(operation, context.subject)
+          : protectPlainOperation(operation, context.subject),
     };
   },
   currentSubject: () => {
