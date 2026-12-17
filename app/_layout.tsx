@@ -24,6 +24,7 @@ import {
   useBackgroundLock,
   useSessionSync,
 } from '../src/features/authentication';
+import { useRuleRefreshOnLogin } from '../src/features/atencion-parto/presentation/use-rule-refresh-on-login';
 
 keepNativeSplash();
 
@@ -43,6 +44,8 @@ export default function RootLayout(): ReactElement {
   useAuthBootstrap();
   useBackgroundLock();
   useSessionSync();
+  // Motor de reglas: se actualiza desde la BD justo después de cada login exitoso con conexión.
+  useRuleRefreshOnLogin();
   const status = useAuthStore((state) => state.status);
   const [fontsLoaded, fontError] = useFonts({
     'Aloevera-Regular': require('../assets/fonts/Aloevera-Regular.otf'),

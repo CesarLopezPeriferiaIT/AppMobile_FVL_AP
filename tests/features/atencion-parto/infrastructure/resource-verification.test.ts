@@ -12,6 +12,7 @@ import {
   loadModuleArtifact,
   loadModuleManifest,
   inspectResourceManifest,
+  refreshRulePackage,
 } from '../../../../src/features/atencion-parto/infrastructure/resource-repository';
 import { formDefinitions } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
 
@@ -94,8 +95,36 @@ const signedContents = {
   },
 };
 const pack = signedRules();
-const verifyRules = (value: unknown, reference = rules, engine = payload.version, trust = keys) =>
-  verifyRuleSetPackage(value, reference, 's', trust, payload, engine, '1.0.0', now);
+const verifyRules = (
+  value: unknown,
+  reference = rules,
+  engine = payload.version,
+  trust: typeof keys | null = keys,
+) => verifyRuleSetPackage(value, reference, 's', trust, engine, '1.0.0', now);
+const packages = () => {
+  const saved = new Map<string, unknown>();
+  let active: string | null = null;
+  return {
+    saved,
+    active: () => active,
+    deps: {
+      store: {
+        get: async (id: string) => saved.get(id) ?? null,
+        all: async () => [...saved.values()],
+        save: async (id: string, _from: string, body: unknown) => {
+          saved.set(id, body);
+        },
+        getActiveId: async () => active,
+        setActiveId: async (id: string) => {
+          active = id;
+        },
+      },
+      evaluatorVersion: payload.version,
+      register: jest.fn(),
+      bundledPayload: payload,
+    },
+  };
+};
 const verifyBundle = (value: unknown, trust = keys) =>
   verifyContentBundle(value, 's', trust, '1.0.0', now);
 function http(...responses: unknown[]) {
@@ -114,10 +143,28 @@ function http(...responses: unknown[]) {
 it.each(['signed', 'pending'] as const)(
   'verifies artifacts via the %s repository policy',
   async (policy) => {
-    const client = http(rules, signedContents, pack, bytes);
+    const { deps, saved, active } = packages();
+    // Tras el login: consulta y descarga el motor, lo guarda y lo deja activo.
     await expect(
-      loadCurrentResources(client, 's', policy, keyJson, payload, payload.version, '1.0.0', now),
-    ).resolves.toMatchObject({ ruleSetId: 'rules', contentArtifactCount: 1, parameters: null });
+      refreshRulePackage(http(rules, pack), 's', policy, keyJson, '1.0.0', deps, now),
+    ).resolves.toEqual({ ruleSetId: 'rules', ruleSetVersion: 'AP-base-1.3.0' });
+    expect(saved.get('rules')).toEqual(pack);
+    expect(active()).toBe('rules');
+    expect(deps.register).toHaveBeenCalledWith('rules', payload);
+    // Al abrir AP: no consulta reglas; solo contenidos.
+    const client = http(signedContents, bytes);
+    await expect(
+      loadCurrentResources(client, 's', policy, keyJson, '1.0.0', deps, now),
+    ).resolves.toMatchObject({
+      ruleSetId: 'rules',
+      ruleSetVersion: 'AP-base-1.3.0',
+      contentArtifactCount: 1,
+      parameters: null,
+    });
+    expect(jest.mocked(client.get).mock.calls.map(([path]) => path)).toEqual([
+      '/ap/content-bundles/current',
+      '/ap/content-items/module/versions/1',
+    ]);
     await expect(
       loadModuleManifest(http(signedContents), 's', policy, keyJson, '1.0.0', now),
     ).resolves.toMatchObject({ bundleId: 'b' });
@@ -130,34 +177,33 @@ describe('HU-34: parámetros publicados', () => {
     const published = { ...payload, parametros };
     return { ...rules, payload: published, digest: hash(canonicalJson(published)) };
   };
-  const pendingLoad = (...responses: unknown[]) =>
-    loadCurrentResources(
-      http(rules, signedContents, ...responses, bytes),
-      's',
-      'pending',
-      keyJson,
-      payload,
-      payload.version,
-      '1.0.0',
-      now,
-    );
+  // Tras el login se actualiza la versión activa; al abrir AP se usan sus parámetros sin consultar reglas.
+  const refreshPending = (responses: unknown[], deps: ReturnType<typeof packages>['deps']) =>
+    refreshRulePackage(http(rules, ...responses), 's', 'pending', keyJson, '1.0.0', deps, now);
+  const openAp = (
+    deps: ReturnType<typeof packages>['deps'],
+    policy: 'pending' | 'signed' = 'pending',
+  ) => loadCurrentResources(http(signedContents, bytes), 's', policy, keyJson, '1.0.0', deps, now);
   const section = { ...motorParameters(), version: 'AP-param-1.1.0' };
 
   it('con pending activa la sección verificada por huella, sin firma', async () => {
-    const result = await pendingLoad(withParameters(section));
+    const { deps } = packages();
+    await refreshPending([withParameters(section)], deps);
+    const result = await openAp(deps);
     expect(result.parameters?.parsed.version).toBe('AP-param-1.1.0');
     expect(result.parameters?.source).toEqual(section);
     expect(result).not.toHaveProperty('parametersError');
-    // Las reglas siguen siendo las de la build.
+    // Las reglas y los parámetros vienen del mismo paquete activo.
     expect(result.ruleSetVersion).toBe(payload.version);
   });
 
-  it('conserva los vigentes y registra solo el código técnico cuando algo falla', async () => {
+  it('si el paquete nuevo falla, conserva la versión activa con sus parámetros', async () => {
     const tampered = { ...withParameters(section), digest: hash('otro') };
     const outOfRange = withParameters({
       ...section,
       posparto: { intervalo_min: 0, ventana_min: 120 },
     });
+    const previous = { ...withParameters(section), ruleSetId: 'previo' };
     const cases: [unknown, string][] = [
       [tampered, 'AP_RESOURCE_INTEGRITY_INVALID'],
       [outOfRange, 'AP_PARAMETERS_INVALID'],
@@ -166,24 +212,29 @@ describe('HU-34: parámetros publicados', () => {
       [new Error('network'), 'AP_RULES_UNAVAILABLE'],
     ];
     for (const [response, code] of cases) {
-      const result = await pendingLoad(response);
-      expect(result.parameters).toBeNull();
-      expect(result).toMatchObject({ parametersError: code, contentArtifactCount: 1 });
+      const { deps } = packages();
+      await deps.store.save('previo', previous.validFrom, previous);
+      await deps.store.setActiveId('previo');
+      await expect(refreshPending([response], deps)).rejects.toThrow(code);
+      const result = await openAp(deps);
+      expect(result).toMatchObject({ ruleSetId: 'previo', contentArtifactCount: 1 });
+      expect(result.parameters?.parsed.version).toBe('AP-param-1.1.0');
     }
   });
 
   it('con signed acepta parámetros distintos sin exigir una nueva build', async () => {
     const published = withParameters(section);
-    const result = await loadCurrentResources(
-      http(published, signedContents, signedRules(published), bytes),
+    const { deps } = packages();
+    await refreshRulePackage(
+      http(published, signedRules(published)),
       's',
       'signed',
       keyJson,
-      payload,
-      payload.version,
       '1.0.0',
+      deps,
       now,
     );
+    const result = await openAp(deps, 'signed');
     expect(result.parameters?.parsed.version).toBe('AP-param-1.1.0');
     await expect(
       verifyRules(signedRules(withParameters({ ...section, schema: 'otro' })), published),
@@ -196,14 +247,13 @@ it('checks discovery and rejects incomplete or interrupted downloads', async () 
   await expect(inspectResourceManifest(http(null))).rejects.toThrow('INVALID_RESOURCE_MANIFEST');
   for (const response of [null, new Error('network')])
     await expect(
-      loadCurrentResources(
-        http(rules, contents, response),
+      refreshRulePackage(
+        http(rules, response),
         's',
         'signed',
         keyJson,
-        payload,
-        payload.version,
         '1.0.0',
+        packages().deps,
         now,
       ),
     ).rejects.toThrow(/AP_RULES/);
@@ -234,7 +284,7 @@ it('requires a valid field set for each signed document', async () => {
       verifyBundle({ ...signedContents, items: [{ ...item, [key]: null }] }),
     ).rejects.toThrow();
 });
-it('verifies every part of the reference, the evaluator and the installed payload', async () => {
+it('verifies every part of the reference, the evaluator and the published payload', async () => {
   for (const key of ['siteId', 'ruleSetId', 'version', 'validFrom', 'validUntil'])
     await expect(verifyRules(pack, { ...rules, [key]: 'other' })).rejects.toThrow(
       'AP_RULES_INVALID',
@@ -263,9 +313,22 @@ it('verifies every part of the reference, the evaluator and the installed payloa
       'AP_RESOURCE_VERSION_INCOMPATIBLE',
     );
   }
-  await expect(verifyRules({ ...pack, payload: { ...payload, enabled: false } })).rejects.toThrow(
-    'AP_RESOURCE_VERSION_INCOMPATIBLE',
-  );
+  // El paquete publicado puede traer valores distintos al JSON empaquetado: se acepta si es auténtico.
+  const changedPayload = { ...payload, enabled: false };
+  const changed = {
+    ...rules,
+    payload: changedPayload,
+    digest: hash(canonicalJson(changedPayload)),
+  };
+  await expect(verifyRules(signedRules(changed), changed)).resolves.toMatchObject({
+    payload: changedPayload,
+  });
+  await expect(
+    verifyRules(
+      signedRules({ ...changed, payload: { ...changedPayload, version: 'v2' } }),
+      changed,
+    ),
+  ).rejects.toThrow('AP_RULES_INVALID');
   const expired = { ...rules, validUntil: '2026-12-04' };
   await expect(verifyRules(signedRules(expired), expired)).rejects.toThrow(
     'AP_RESOURCE_OUTSIDE_VALIDITY',
