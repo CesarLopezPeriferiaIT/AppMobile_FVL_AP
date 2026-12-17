@@ -16,7 +16,7 @@ import { INTAKE_FLOW } from '../domain/intake-flow';
 import { laborPhase } from '../domain/visit';
 import type { VisitClosure } from '../application/visit-lifecycle';
 import { getVisitServices, type VisitServices } from '../infrastructure/visit-services';
-import { formDefinitions } from '../infrastructure/rules-adapter';
+import { formDefinitionsFor } from '../infrastructure/rules-adapter';
 import { VisitStepForm } from './visit-step-form';
 import { visitAccessMessage } from './visit-access-message';
 import { deliveryLabel } from './offline-screens';
@@ -135,7 +135,10 @@ export function VisitScreen({
 
   function keepDraft(screen: ScreenId, fields: Capture) {
     const draft = Object.fromEntries(
-      formDefinitions.pantallas[screen].campos.map((name) => [name, fields[name] ?? null]),
+      formDefinitionsFor(visit?.ruleSetId).pantallas[screen].campos.map((name) => [
+        name,
+        fields[name] ?? null,
+      ]),
     );
     setDrafts((previous) => ({ ...previous, [screen]: draft }));
   }
@@ -152,7 +155,10 @@ export function VisitScreen({
     const owner = services.current;
     try {
       const input = Object.fromEntries(
-        formDefinitions.pantallas[screen].campos.map((name) => [name, fields[name] ?? null]),
+        formDefinitionsFor(visit?.ruleSetId).pantallas[screen].campos.map((name) => [
+          name,
+          fields[name] ?? null,
+        ]),
       );
       const result = prepareReferral
         ? await owner.save(visit, input, screen, true)
@@ -226,7 +232,9 @@ export function VisitScreen({
     visit.completed &&
     visit.closed === false &&
     visit.fields.emergencia_abierta !== true;
-  const screenNote = visit ? formDefinitions.pantallas[visit.screen]?.nota : undefined;
+  const screenNote = visit
+    ? formDefinitionsFor(visit.ruleSetId).pantallas[visit.screen]?.nota
+    : undefined;
   const transferAt =
     closureAt ||
     (typeof visit?.fields.hora_salida_traslado === 'string'
@@ -432,6 +440,7 @@ export function VisitScreen({
           importantForAccessibility={reviewing ? 'no-hide-descendants' : 'auto'}
         >
           <VisitStepForm
+            ruleSetId={visit.ruleSetId}
             key={`${visit.id}-${visit.revision}`}
             screen={visit.screen}
             initial={initialFor(visit.screen)}
@@ -450,9 +459,10 @@ export function VisitScreen({
         <View style={styles.resultCard}>
           <Text style={styles.contextDetail}>
             {editingPrevious ? 'Editar datos' : 'Consulta de datos guardados'}:{' '}
-            {formDefinitions.pantallas[displayedScreen].titulo}.
+            {formDefinitionsFor(visit.ruleSetId).pantallas[displayedScreen].titulo}.
           </Text>
           <VisitStepForm
+            ruleSetId={visit.ruleSetId}
             key={`review-${visit.id}-${displayedScreen}-${visit.revision}`}
             screen={displayedScreen}
             initial={initialFor(displayedScreen)}
