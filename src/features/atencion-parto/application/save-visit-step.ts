@@ -67,6 +67,9 @@ export async function saveVisitStep(
         ruleSetId: visit.ruleSetId,
         eventType: 'AP_STEP_SAVED',
         provenance: evaluation.provenance,
+        // Conducta y alertas del motor: el servidor las guarda en mat_ap_clasificacion y mat_alerta.
+        guidance: evaluation.guidance ?? [],
+        alerts: evaluation.alertRecords ?? [],
       },
     },
     visit.revision,
