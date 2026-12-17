@@ -1,6 +1,13 @@
 import {
   createRulesAdapter,
+  EVALUATOR_VERSION,
+  formDefinitions,
+  formDefinitionsFor,
   isFieldRequired,
+  isFieldVisible,
+  isRulePackageRegistered,
+  registerRulePackage,
+  resetRegisteredRulePackages,
 } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
 
 const rules = createRulesAdapter('AP-base-1.5.0', () => '2026-12-03T12:00:00Z');
@@ -42,7 +49,11 @@ it('does not turn a new P-01 intake into an emergency admission', () => {
 });
 it('preserves validation and the exact version of the existing motor', () => {
   expect(rules.evaluate('P-01', {}).errors.length).toBeGreaterThan(0);
-  expect(() => createRulesAdapter('other-version', () => '')).toThrow('RULE_VERSION_UNAVAILABLE');
+  // Un ruleSetId sin paquete registrado (visitas previas) se evalúa con el JSON empaquetado.
+  expect(
+    createRulesAdapter('other-version', () => '2026-12-03T12:00:00Z').evaluate('P-01', eligible)
+      .eligible,
+  ).toBe(true);
   const result = rules.evaluate('P-01', eligible);
   expect(result.provenance?.ruleIds).toContain('AP-006');
   expect(rules.evaluate('P-01', { ...eligible, cesarea_previa: true }).complete).toBe(true);
@@ -267,4 +278,39 @@ it('routes bleeding to P-09 only for the eligible AP admission scope approved in
       prolapso_tamizaje: false,
     }).nextScreen,
   ).toBe('P-06');
+});
+
+describe('paquetes publicados por ruleSetId', () => {
+  afterEach(() => resetRegisteredRulePackages());
+
+  const withThreshold = (dias: number) => {
+    const payload = JSON.parse(JSON.stringify(formDefinitions)) as {
+      reglas: { id: string; condicion: { all: { variable: string; valor: unknown }[] } }[];
+    };
+    const rule = payload.reglas.find((item) => item.id === 'AP-006')!;
+    rule.condicion.all.find((item) => item.variable === 'eg_dias_total')!.valor = dias;
+    return payload as unknown as Record<string, unknown>;
+  };
+
+  it('evalúa cada visita con su paquete y deja intacto el empaquetado', () => {
+    registerRulePackage('pkg-280', withThreshold(280));
+    registerRulePackage('pkg-280', withThreshold(1));
+    expect(isRulePackageRegistered('pkg-280')).toBe(true);
+    const published = createRulesAdapter('pkg-280', () => '2026-12-03T12:00:00Z');
+    expect(published.ruleSetId).toBe('pkg-280');
+    // Con el umbral publicado en 280 días, 38+2 ya no cumple la regla de elegibilidad.
+    expect(published.evaluate('P-01', eligible).eligible).not.toBe(true);
+    expect(published.evaluate('P-01', { ...eligible, eg_semanas: 40 }).eligible).toBe(true);
+    expect(rules.evaluate('P-01', eligible).eligible).toBe(true);
+    expect(formDefinitionsFor('pkg-280').version).toBe(formDefinitions.version);
+    expect(formDefinitionsFor()).toBe(formDefinitions);
+    expect(isFieldVisible('eg_semanas', {}, 'pkg-280')).toBe(true);
+    expect(isFieldRequired('eg_semanas', 'P-01', {}, 'pkg-280')).toBe(true);
+    resetRegisteredRulePackages();
+    expect(isRulePackageRegistered('pkg-280')).toBe(false);
+  });
+
+  it('expone la versión del evaluador para validar compatibilidad', () => {
+    expect(EVALUATOR_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+  });
 });

@@ -6,7 +6,11 @@ import { getAuthServices } from '../../authentication/infrastructure/auth-servic
 import { SelectField } from '../../authentication/presentation/components/select-field';
 import type { SelectOption } from '../../authentication/presentation/components/select-options-sheet';
 import type { Capture, ScreenId } from '../domain/visit';
-import { formDefinitions, isFieldRequired, isFieldVisible } from '../infrastructure/rules-adapter';
+import {
+  formDefinitionsFor,
+  isFieldRequired,
+  isFieldVisible,
+} from '../infrastructure/rules-adapter';
 import { DateOnlyField } from './date-only-field';
 import { ClinicalCheckbox, ClinicalCheckboxGroup } from './clinical-checkbox';
 import { clinicalNumberHint, parseClinicalNumber } from './clinical-number';
@@ -43,8 +47,11 @@ export function VisitStepForm({
   onSave,
   readOnly = false,
   onDraftChange,
+  ruleSetId,
 }: {
   readonly screen: ScreenId;
+  /** Paquete de reglas fijado a la visita; sin él se usa el empaquetado. */
+  readonly ruleSetId?: string;
   readonly initial: Capture;
   readonly busy: boolean;
   readonly readOnly?: boolean;
@@ -65,6 +72,7 @@ export function VisitStepForm({
   });
   const [formatErrors, setFormatErrors] = useState<Record<string, string>>({});
   const [municipalityRetry, setMunicipalityRetry] = useState(0);
+  const formDefinitions = formDefinitionsFor(ruleSetId);
   const definition = formDefinitions.pantallas[screen];
   const municipalityOptions =
     municipalityCatalog.status === 'loaded'
@@ -141,7 +149,11 @@ export function VisitStepForm({
     const errors: Record<string, string> = {};
     for (const name of definition.campos) {
       const field = formDefinitions.campos[name];
-      if (!field || !isFieldVisible(name, values) || !['entero', 'decimal'].includes(field.tipo))
+      if (
+        !field ||
+        !isFieldVisible(name, values, ruleSetId) ||
+        !['entero', 'decimal'].includes(field.tipo)
+      )
         continue;
       const parsed = parseClinicalNumber(values[name] as string | number | null, field);
       if (parsed.error !== undefined) errors[name] = parsed.error;
@@ -171,12 +183,12 @@ export function VisitStepForm({
         if (screen === 'P-07' && (name === 'criterio_remision' || referralFieldNames.has(name)))
           return null;
         const field = formDefinitions.campos[name];
-        if (!field || !isFieldVisible(name, values)) return null;
+        if (!field || !isFieldVisible(name, values, ruleSetId)) return null;
         const options = field.tipo === 'booleano' ? [true, false] : field.opciones;
         const fieldLabel = name === 'variabilidad' ? 'Variabilidad' : field.etiqueta;
         const label = field.unidad ? `${fieldLabel} (${field.unidad})` : fieldLabel;
         const numeric = ['entero', 'decimal'].includes(field.tipo);
-        const required = isFieldRequired(name, screen, values);
+        const required = isFieldRequired(name, screen, values, ruleSetId);
         const displayLabel = required ? `${label} *` : label;
         return (
           <View key={name} style={styles.field}>

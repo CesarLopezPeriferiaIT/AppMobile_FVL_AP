@@ -41,11 +41,16 @@ interface Engine {
   estadoValidacion(key: string): 'aprobada' | 'pendiente';
 }
 
+interface BundledMotor extends Engine {
+  readonly VERSION_EVALUADOR: string;
+  crearMotor(configuracion: unknown): Engine;
+}
+
 // Metro watches only this existing motor directory outside the mobile project.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const engine = require('../../../../../motor_reglas_ap/src/motor.js') as Engine;
-const configuration = engine.configuracion;
-export const formDefinitions = {
+const bundled = require('../../../../../motor_reglas_ap/src/motor.js') as BundledMotor;
+// Formularios del módulo sobre la configuración de cada paquete de reglas.
+const withModuleForms = (configuration: Engine['configuracion']) => ({
   ...configuration,
   pantallas: {
     ...configuration.pantallas,
@@ -54,7 +59,44 @@ export const formDefinitions = {
       campos: [...new Set([...configuration.pantallas['P-04'].campos, 'trabajo_parto_confirmado'])],
     },
   },
-};
+});
+/** Formularios del paquete empaquetado; para una visita use `formDefinitionsFor(visit.ruleSetId)`. */
+export const formDefinitions = withModuleForms(bundled.configuracion);
+/** JSON del motor tal como viene en la app: versión de trabajo si aún no hay ninguna descargada. */
+export const bundledRulePayload = bundled.configuracion as unknown as Record<string, unknown>;
+/** Versión del evaluador que se compara con `evaluatorCompatibility` de los paquetes publicados. */
+export const EVALUATOR_VERSION = bundled.VERSION_EVALUADOR;
+
+// Paquetes verificados (descargados o leídos de SQLite) por ruleSetId. Un id sin paquete registrado
+// corresponde a las visitas evaluadas con el JSON empaquetado, que sigue siendo el respaldo.
+const registered = new Map<string, Engine>();
+const formsByEngine = new WeakMap<Engine, typeof formDefinitions>([[bundled, formDefinitions]]);
+
+/** Registra el motor de un paquete ya verificado. Idempotente: un ruleSetId no cambia de contenido. */
+export function registerRulePackage(ruleSetId: string, payload: Record<string, unknown>): void {
+  if (!registered.has(ruleSetId)) registered.set(ruleSetId, bundled.crearMotor(payload));
+}
+
+export const isRulePackageRegistered = (ruleSetId: string): boolean => registered.has(ruleSetId);
+
+/** Solo pruebas: vuelve al estado inicial del registro. */
+export function resetRegisteredRulePackages(): void {
+  registered.clear();
+}
+
+const engineFor = (ruleSetId?: string): Engine =>
+  (ruleSetId !== undefined && registered.get(ruleSetId)) || bundled;
+
+/** Formularios con los que se captura una visita: los de su paquete de reglas fijado. */
+export function formDefinitionsFor(ruleSetId?: string): typeof formDefinitions {
+  const engine = engineFor(ruleSetId);
+  let forms = formsByEngine.get(engine);
+  if (!forms) {
+    forms = withModuleForms(engine.configuracion);
+    formsByEngine.set(engine, forms);
+  }
+  return forms;
+}
 const allowedVisitScreens: readonly ScreenId[] = [
   'P-01',
   'P-02',
@@ -84,18 +126,25 @@ const messageText: Readonly<Record<string, string>> = {
 };
 
 /** Estado publicado de una capacidad clínica; lo pendiente nunca dispara conducta (NFR-2328-06). */
-export function validationStatus(key: string): 'aprobada' | 'pendiente' {
-  return engine.estadoValidacion(key);
+export function validationStatus(key: string, ruleSetId?: string): 'aprobada' | 'pendiente' {
+  return engineFor(ruleSetId).estadoValidacion(key);
 }
 
-export function isFieldVisible(name: string, fields: Capture): boolean {
-  const hiddenWhen = formDefinitions.campos[name]?.ocultoSi;
+export function isFieldVisible(name: string, fields: Capture, ruleSetId?: string): boolean {
+  const engine = engineFor(ruleSetId);
+  const hiddenWhen = formDefinitionsFor(ruleSetId).campos[name]?.ocultoSi;
   return !hiddenWhen || engine.evaluarCondicion(hiddenWhen, fields) !== true;
 }
 
-export function isFieldRequired(name: string, screen: ScreenId, fields: Capture): boolean {
+export function isFieldRequired(
+  name: string,
+  screen: ScreenId,
+  fields: Capture,
+  ruleSetId?: string,
+): boolean {
+  const engine = engineFor(ruleSetId);
   if (screen === 'P-04' && name === 'trabajo_parto_confirmado') return true;
-  const field = formDefinitions.campos[name];
+  const field = formDefinitionsFor(ruleSetId).campos[name];
   const singlePositiveTamizaje =
     screen === 'P-06' &&
     ((fields.sangrado_tamizaje === true &&
@@ -113,13 +162,10 @@ export function isFieldRequired(name: string, screen: ScreenId, fields: Capture)
   );
 }
 
-export function createRulesAdapter(
-  ruleSetId: string,
-  now: () => string,
-  verifiedEngineVersion = ruleSetId,
-): VisitResources {
-  if (verifiedEngineVersion !== engine.configuracion.version)
-    throw new Error('RULE_VERSION_UNAVAILABLE');
+/** Evaluador fijado a un paquete: las visitas se evalúan siempre con su ruleSetId original. */
+export function createRulesAdapter(ruleSetId: string, now: () => string): VisitResources {
+  const engine = engineFor(ruleSetId);
+  const definitions = formDefinitionsFor(ruleSetId);
   return {
     ruleSetId,
     evaluate(screen, fields) {
@@ -141,7 +187,7 @@ export function createRulesAdapter(
           };
         fields = referral.fields;
       }
-      const names = configuration.pantallas[screen].campos;
+      const names = engine.configuracion.pantallas[screen].campos;
       const input = Object.fromEntries(
         Object.entries(fields).filter(([key]) => names.includes(key)),
       );
@@ -240,7 +286,7 @@ export function createRulesAdapter(
       }
       return {
         errors: errors.map((error) => {
-          const label = error.campo && formDefinitions.campos[error.campo]?.etiqueta;
+          const label = error.campo && definitions.campos[error.campo]?.etiqueta;
           return label ? `${label}: ${error.mensaje}` : error.mensaje;
         }),
         alerts: [

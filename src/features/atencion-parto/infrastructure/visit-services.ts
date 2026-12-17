@@ -32,7 +32,8 @@ import {
   loadModuleArtifact,
 } from './resource-repository';
 import { getResourceTrustPolicy } from './resource-trust-policy';
-import { createRulesAdapter, formDefinitions } from './rules-adapter';
+import { createRulesAdapter } from './rules-adapter';
+import { rulePackageDeps, ruleRefresh } from './rule-refresh';
 import {
   createVisitRepository,
   importLegacyVisitPartition,
@@ -71,6 +72,11 @@ export async function openVisitServices(
   currentSubject: () => string | null,
   syncBinding?: ScopedSync,
 ) {
+  // Una visita termina con el paquete de reglas con que empezó; las nuevas usan el vigente.
+  const evaluatorFor = (visit: Visit): VisitResources =>
+    visit.ruleSetId === resources.ruleSetId
+      ? resources
+      : createRulesAdapter(visit.ruleSetId, () => new Date().toISOString());
   const owner = currentSubject();
   if (owner !== context.subject) throw new Error('AUTH_REQUIRED');
   const scope = await digestStringAsync(
@@ -327,7 +333,7 @@ export async function openVisitServices(
       if (visit.subject !== context.subject) throw new Error('FORBIDDEN');
       return saveVisitStep(
         repository,
-        resources,
+        evaluatorFor(visit),
         visit,
         fields,
         randomUUID,
@@ -532,6 +538,7 @@ export function createVisitPreparation(deps: PreparationDeps): () => Promise<Vis
 }
 
 const installationKeys = createInstallationKeyStore(secureStorage);
+
 let offlineAccess: {
   context: ApSessionContext;
   resources: VerifiedResources;
@@ -589,24 +596,21 @@ export const getVisitServices = createVisitPreparation({
     return status === 'authenticated' ? (user?.id ?? null) : null;
   },
   async loadVerifiedResources(context) {
+    // El motor no se consulta aquí: se usa la versión activa local (actualizada tras el login).
+    await ruleRefresh.settled();
     const release = await loadCurrentResources(
       getAuthServices().httpClient,
       context.siteId,
       getResourceTrustPolicy(),
       process.env.EXPO_PUBLIC_AP_RESOURCE_TRUSTED_KEYS_JSON,
-      formDefinitions,
-      formDefinitions.version,
       Constants.expoConfig?.version ?? '1.0.0',
+      rulePackageDeps,
     );
     return {
       siteId: context.siteId,
       scopeHash: context.scopeHash,
       validUntil: release.validUntil,
-      evaluator: createRulesAdapter(
-        release.ruleSetId,
-        () => new Date().toISOString(),
-        release.ruleSetVersion,
-      ),
+      evaluator: createRulesAdapter(release.ruleSetId, () => new Date().toISOString()),
     };
   },
   async activateOfflinePermit(context, resources) {
