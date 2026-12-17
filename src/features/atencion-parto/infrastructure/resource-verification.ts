@@ -57,7 +57,7 @@ interface RuleSetPackageCandidate {
     maximumVersion: string;
   };
   digest: { algorithm: string; value: string };
-  signature: { profile: string; keyId: string; compactJws: string };
+  signature?: { profile: string; keyId: string; compactJws: string };
   payload: Record<string, unknown>;
 }
 
@@ -123,13 +123,22 @@ export function parseTrustedResourceKeys(value: string | undefined): TrustedReso
   }
 }
 
+/** Paquete único para todas las sedes (decisión R-1). */
+export const ALL_SITES = '*';
+export const appliesToSite = (packageSiteId: string, siteId: string): boolean =>
+  packageSiteId === ALL_SITES || packageSiteId === siteId;
+
+/**
+ * Verifica un paquete publicado de reglas. La huella SHA-256 del contenido se exige siempre; la firma
+ * JWS solo con llaves de confianza (`trustedKeys`, política `signed`). La app ejecuta el paquete
+ * descargado si su compatibilidad incluye la versión del evaluador instalado.
+ */
 export async function verifyRuleSetPackage(
   value: unknown,
   reference: RuleSetReference,
   siteId: string,
-  trustedKeys: TrustedResourceKeys,
-  bundledPayload: Record<string, unknown>,
-  bundledEngineVersion: string,
+  trustedKeys: TrustedResourceKeys | null,
+  evaluatorVersion: string,
   appVersion: string,
   now = Date.now(),
 ): Promise<VerifiedRuleSet> {
@@ -138,16 +147,18 @@ export async function verifyRuleSetPackage(
   const signature = pack.signature;
   const compatibility = pack.evaluatorCompatibility;
   if (
-    signature.profile !== 'jcs-jws' ||
-    !isNonBlank(signature.keyId) ||
-    !isNonBlank(signature.compactJws) ||
+    (trustedKeys !== null &&
+      (signature === undefined ||
+        signature.profile !== 'jcs-jws' ||
+        !isNonBlank(signature.keyId) ||
+        !isNonBlank(signature.compactJws))) ||
     pack.digest.algorithm !== 'sha-256' ||
     !/^[a-fA-F0-9]{64}$/.test(pack.digest.value)
   ) {
     throw new Error('AP_RULES_INVALID');
   }
   if (
-    pack.siteId !== siteId ||
+    !appliesToSite(pack.siteId, siteId) ||
     pack.siteId !== reference.siteId ||
     pack.ruleSetId !== reference.ruleSetId ||
     pack.version !== reference.version ||
@@ -165,16 +176,14 @@ export async function verifyRuleSetPackage(
   }
 
   assertMinimumVersion(pack.minimumAppVersion, appVersion);
-  assertEngineCompatibility(compatibility, bundledEngineVersion);
-  if (
-    pack.payload.version !== bundledEngineVersion ||
-    canonicalJson(pack.payload) !== canonicalJson(bundledPayload)
-  ) {
-    throw new Error('AP_RESOURCE_VERSION_INCOMPATIBLE');
+  assertEngineCompatibility(compatibility, evaluatorVersion);
+  if (!/^AP-base-\d+\.\d+\.\d+$/.test(String(pack.payload.version))) {
+    throw new Error('AP_RULES_INVALID');
   }
 
-  const manifest = withoutSignature(pack);
-  await verifyJws(signature, manifest, trustedKeys);
+  if (trustedKeys !== null && signature !== undefined) {
+    await verifyJws(signature, withoutSignature(pack), trustedKeys);
+  }
   const payloadDigest = await digestStringAsync(
     CryptoDigestAlgorithm.SHA256,
     canonicalJson(pack.payload),
@@ -310,10 +319,11 @@ function isRuleSetPackageCandidate(value: unknown): value is RuleSetPackageCandi
     isRecord(value.digest) &&
     typeof value.digest.algorithm === 'string' &&
     typeof value.digest.value === 'string' &&
-    isRecord(value.signature) &&
-    typeof value.signature.profile === 'string' &&
-    typeof value.signature.keyId === 'string' &&
-    typeof value.signature.compactJws === 'string' &&
+    (value.signature === undefined ||
+      (isRecord(value.signature) &&
+        typeof value.signature.profile === 'string' &&
+        typeof value.signature.keyId === 'string' &&
+        typeof value.signature.compactJws === 'string')) &&
     isRecord(value.payload)
   );
 }
