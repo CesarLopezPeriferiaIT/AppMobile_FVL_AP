@@ -15,6 +15,10 @@ export interface VisitOperation {
     readonly ruleSetId: string;
     readonly eventType?: string;
     readonly provenance?: { readonly evaluatedAt: string; readonly ruleIds: readonly string[] };
+    /** Conducta del motor para el paso (mat_ap_clasificacion.conducta). */
+    readonly guidance?: readonly string[];
+    /** Alertas del motor con código y nivel (mat_alerta). */
+    readonly alerts?: readonly { readonly code: string; readonly level: string }[];
   };
 }
 

@@ -1,4 +1,5 @@
 import {
+  alertRecordsOf,
   createRulesAdapter,
   EVALUATOR_VERSION,
   formDefinitions,
@@ -312,5 +313,51 @@ describe('paquetes publicados por ruleSetId', () => {
 
   it('expone la versión del evaluador para validar compatibilidad', () => {
     expect(EVALUATOR_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+});
+
+describe('alert records sent to the server (persistencia HU-06 a HU-11)', () => {
+  it('keeps the motor code and level, and names uncoded alerts after the rule', () => {
+    expect(
+      alertRecordsOf(
+        [
+          { codigo: 'MSG-12', nivel: 'informativa' },
+          { nivel: 'urgente' },
+          { codigo: 'MSG-12', nivel: 'informativa' },
+          { codigo: '', nivel: '' },
+        ],
+        ['AP-020'],
+      ),
+    ).toEqual([
+      { code: 'MSG-12', level: 'informativa' },
+      { code: 'AP-020-A2', level: 'urgente' },
+      { code: 'AP-020-A4', level: 'informativa' },
+    ]);
+    expect(alertRecordsOf([{ nivel: 'alta' }], [])).toEqual([{ code: 'AP-A1', level: 'alta' }]);
+  });
+
+  it('returns the coded alerts of P-09 and of a red classification', () => {
+    const bleeding = rules.evaluate('P-09', {
+      ecografia_placenta: 'Placenta previa',
+      rh_materno: 'Negativo',
+    });
+    expect(bleeding.alertRecords).toEqual(
+      expect.arrayContaining([
+        { code: 'MSG-11', level: 'alta' },
+        { code: 'MSG-12', level: 'informativa' },
+      ]),
+    );
+    const red = rules.evaluate('P-07', {
+      criterio_remision: true,
+      categoria_fetal: 'I',
+      sangrado_tamizaje: false,
+      prolapso_tamizaje: false,
+      dilatacion: 4,
+    });
+    expect(red.derivedFields?.clasificacion).toBe('Rojo');
+    expect(red.alertRecords).toEqual([
+      { code: expect.stringMatching(/^AP-01[67]-A1$/), level: 'alta' },
+    ]);
+    expect(red.guidance).toContain('Remitir a nivel II o superior y llamar a Hospital Padrino.');
   });
 });
