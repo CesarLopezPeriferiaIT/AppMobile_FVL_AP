@@ -1,8 +1,10 @@
 import { createDecipheriv } from 'node:crypto';
 import {
   DEVICE_SYNC_PROFILE,
+  PLAIN_SYNC_PROFILE,
   getSyncProtectionProfile,
   protectDeviceOperation,
+  protectPlainOperation,
 } from '../../../../src/features/atencion-parto/infrastructure/sync-protection';
 import { secureStorage } from '../../../../src/core/storage/secure-storage';
 import type { VisitOperation } from '../../../../src/features/atencion-parto/domain/sync-contract';
@@ -36,13 +38,15 @@ jest.mock('expo-crypto', () => {
     },
   };
 });
-it('uses the same device profile in every environment unless sending is turned off', () => {
+it('sends readable JSON by default in every environment; device and off stay available', () => {
   const before = process.env.EXPO_PUBLIC_AP_SYNC_PROTECTION;
   try {
     delete process.env.EXPO_PUBLIC_AP_SYNC_PROTECTION;
-    expect(getSyncProtectionProfile()).toBe('device');
+    expect(getSyncProtectionProfile()).toBe('plain');
     process.env.EXPO_PUBLIC_AP_SYNC_PROTECTION = '';
-    expect(getSyncProtectionProfile()).toBe('device');
+    expect(getSyncProtectionProfile()).toBe('plain');
+    process.env.EXPO_PUBLIC_AP_SYNC_PROTECTION = 'plain';
+    expect(getSyncProtectionProfile()).toBe('plain');
     process.env.EXPO_PUBLIC_AP_SYNC_PROTECTION = 'device';
     expect(getSyncProtectionProfile()).toBe('device');
     process.env.EXPO_PUBLIC_AP_SYNC_PROTECTION = 'off';
@@ -132,4 +136,36 @@ it('rejects legacy and inconsistent snapshots before sending', async () => {
       ),
     ).rejects.toThrow('AP_SNAPSHOT_MISMATCH');
   }
+});
+it('plain profile: the server can read the three parts as UTF-8 JSON, without a key', async () => {
+  const raw = await protectPlainOperation(operation, 'owner');
+  const parsed = JSON.parse(raw);
+  const decode = (part: { value: string }) =>
+    JSON.parse(Buffer.from(part.value, 'base64').toString('utf8'));
+  for (const part of [parsed.protectedPayload, parsed.protectedSnapshot, parsed.protectedSummary]) {
+    expect(part).toMatchObject({
+      profile: PLAIN_SYNC_PROFILE,
+      mediaType: 'application/json',
+      encoding: 'base64',
+      keyId: null,
+    });
+  }
+  expect(decode(parsed.protectedPayload)).toEqual(operation.payload);
+  expect(decode(parsed.protectedSnapshot)).toEqual(operation.snapshot);
+  expect(decode(parsed.protectedSummary)).toMatchObject({ visitId: 'id', screen: 'P-02' });
+  // Las tildes llegan intactas (UTF-8) y no se usa el almacén seguro.
+  expect(decode(parsed.protectedPayload).fields.presentacion).toBe('Cefálica');
+  jest.mocked(secureStorage.getItem).mockClear();
+  await protectPlainOperation(operation, 'owner');
+  expect(secureStorage.getItem).not.toHaveBeenCalled();
+  const large = {
+    ...operation,
+    payload: { ...operation.payload, fields: { nota: 'x'.repeat(20000) } },
+  };
+  expect(
+    decode(JSON.parse(await protectPlainOperation(large, 'owner')).protectedPayload).fields.nota,
+  ).toHaveLength(20000);
+  await expect(
+    protectPlainOperation({ ...operation, snapshot: undefined }, 'owner'),
+  ).rejects.toThrow('AP_SNAPSHOT_MISSING');
 });

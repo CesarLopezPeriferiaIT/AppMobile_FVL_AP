@@ -4,7 +4,7 @@ export type ProtectedPart = {
   profile: string;
   mediaType: string;
   encoding: 'base64';
-  keyId: string;
+  keyId: string | null;
   value: string;
 };
 
