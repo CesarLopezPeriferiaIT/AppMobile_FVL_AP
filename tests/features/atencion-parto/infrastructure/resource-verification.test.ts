@@ -12,6 +12,7 @@ import {
   loadModuleArtifact,
   loadModuleManifest,
   inspectResourceManifest,
+  refreshRulePackage,
 } from '../../../../src/features/atencion-parto/infrastructure/resource-repository';
 
 jest.mock('expo-crypto', () => {
@@ -89,8 +90,36 @@ const signedContents = {
   },
 };
 const pack = signedRules();
-const verifyRules = (value: unknown, reference = rules, engine = payload.version, trust = keys) =>
-  verifyRuleSetPackage(value, reference, 's', trust, payload, engine, '1.0.0', now);
+const verifyRules = (
+  value: unknown,
+  reference = rules,
+  engine = payload.version,
+  trust: typeof keys | null = keys,
+) => verifyRuleSetPackage(value, reference, 's', trust, engine, '1.0.0', now);
+const packages = () => {
+  const saved = new Map<string, unknown>();
+  let active: string | null = null;
+  return {
+    saved,
+    active: () => active,
+    deps: {
+      store: {
+        get: async (id: string) => saved.get(id) ?? null,
+        all: async () => [...saved.values()],
+        save: async (id: string, _from: string, body: unknown) => {
+          saved.set(id, body);
+        },
+        getActiveId: async () => active,
+        setActiveId: async (id: string) => {
+          active = id;
+        },
+      },
+      evaluatorVersion: payload.version,
+      register: jest.fn(),
+      bundledPayload: payload,
+    },
+  };
+};
 const verifyBundle = (value: unknown, trust = keys) =>
   verifyContentBundle(value, 's', trust, '1.0.0', now);
 function http(...responses: unknown[]) {
@@ -109,10 +138,27 @@ function http(...responses: unknown[]) {
 it.each(['signed', 'pending'] as const)(
   'verifies artifacts via the %s repository policy',
   async (policy) => {
-    const client = http(rules, signedContents, ...(policy === 'signed' ? [pack] : []), bytes);
+    const { deps, saved, active } = packages();
+    // Tras el login: consulta y descarga el motor, lo guarda y lo deja activo.
     await expect(
-      loadCurrentResources(client, 's', policy, keyJson, payload, payload.version, '1.0.0', now),
-    ).resolves.toMatchObject({ ruleSetId: 'rules', contentArtifactCount: 1 });
+      refreshRulePackage(http(rules, pack), 's', policy, keyJson, '1.0.0', deps, now),
+    ).resolves.toEqual({ ruleSetId: 'rules', ruleSetVersion: 'AP-base-1.3.0' });
+    expect(saved.get('rules')).toEqual(pack);
+    expect(active()).toBe('rules');
+    expect(deps.register).toHaveBeenCalledWith('rules', payload);
+    // Al abrir AP: no consulta reglas; solo contenidos.
+    const client = http(signedContents, bytes);
+    await expect(
+      loadCurrentResources(client, 's', policy, keyJson, '1.0.0', deps, now),
+    ).resolves.toMatchObject({
+      ruleSetId: 'rules',
+      ruleSetVersion: 'AP-base-1.3.0',
+      contentArtifactCount: 1,
+    });
+    expect(jest.mocked(client.get).mock.calls.map(([path]) => path)).toEqual([
+      '/ap/content-bundles/current',
+      '/ap/content-items/module/versions/1',
+    ]);
     await expect(
       loadModuleManifest(http(signedContents), 's', policy, keyJson, '1.0.0', now),
     ).resolves.toMatchObject({ bundleId: 'b' });
@@ -125,14 +171,13 @@ it('checks discovery and rejects incomplete or interrupted downloads', async () 
   await expect(inspectResourceManifest(http(null))).rejects.toThrow('INVALID_RESOURCE_MANIFEST');
   for (const response of [null, new Error('network')])
     await expect(
-      loadCurrentResources(
-        http(rules, contents, response),
+      refreshRulePackage(
+        http(rules, response),
         's',
         'signed',
         keyJson,
-        payload,
-        payload.version,
         '1.0.0',
+        packages().deps,
         now,
       ),
     ).rejects.toThrow(/AP_RULES/);
@@ -163,7 +208,7 @@ it('requires a valid field set for each signed document', async () => {
       verifyBundle({ ...signedContents, items: [{ ...item, [key]: null }] }),
     ).rejects.toThrow();
 });
-it('verifies every part of the reference, the evaluator and the installed payload', async () => {
+it('verifies every part of the reference, the evaluator and the published payload', async () => {
   for (const key of ['siteId', 'ruleSetId', 'version', 'validFrom', 'validUntil'])
     await expect(verifyRules(pack, { ...rules, [key]: 'other' })).rejects.toThrow(
       'AP_RULES_INVALID',
@@ -192,9 +237,22 @@ it('verifies every part of the reference, the evaluator and the installed payloa
       'AP_RESOURCE_VERSION_INCOMPATIBLE',
     );
   }
-  await expect(verifyRules({ ...pack, payload: { ...payload, enabled: false } })).rejects.toThrow(
-    'AP_RESOURCE_VERSION_INCOMPATIBLE',
-  );
+  // El paquete publicado puede traer valores distintos al JSON empaquetado: se acepta si es auténtico.
+  const changedPayload = { ...payload, enabled: false };
+  const changed = {
+    ...rules,
+    payload: changedPayload,
+    digest: hash(canonicalJson(changedPayload)),
+  };
+  await expect(verifyRules(signedRules(changed), changed)).resolves.toMatchObject({
+    payload: changedPayload,
+  });
+  await expect(
+    verifyRules(
+      signedRules({ ...changed, payload: { ...changedPayload, version: 'v2' } }),
+      changed,
+    ),
+  ).rejects.toThrow('AP_RULES_INVALID');
   const expired = { ...rules, validUntil: '2026-12-04' };
   await expect(verifyRules(signedRules(expired), expired)).rejects.toThrow(
     'AP_RESOURCE_OUTSIDE_VALIDITY',

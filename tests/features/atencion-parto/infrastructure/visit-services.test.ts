@@ -131,6 +131,18 @@ it('opens the account-owned encrypted partition and permits the same owner acros
   expect(() => services.create()).toThrow('AUTH_REQUIRED');
 });
 
+it('evaluates each visit with the rule package it started with', async () => {
+  const services = await openVisitServices(context, resources);
+  const visit = services.create();
+  expect(visit.ruleSetId).toBe('rules');
+  await expect(services.save(visit, {})).resolves.toMatchObject({ kind: 'saved' });
+  // Una visita abierta con otro paquete no usa el vigente de la sesión: el motor real exige los datos de P-01.
+  const pinned = await services.save({ ...visit, ruleSetId: 'paquete-anterior' }, {});
+  expect(pinned.kind).toBe('invalid');
+  expect(repository.save).toHaveBeenCalledTimes(1);
+  await services.close();
+});
+
 it('preserves an existing partition when its key is unavailable and closes on cipher failure', async () => {
   jest.mocked(expoSqliteDriver.exists).mockResolvedValue(true);
   jest.mocked(secureStorage.getItem).mockResolvedValue(null);
@@ -172,18 +184,13 @@ it('requires matching identity and verified publication, not a capability grant'
     validUntil: '2099-01-01T00:00:00Z',
   };
   mockSession.mockResolvedValueOnce({ kind: 'authorized', context });
-  mockGet
-    .mockResolvedValueOnce({
-      data: { error: false, code: 'OK', data: { ...metadata, ruleSetId: 'rules' } },
-    })
-    .mockResolvedValueOnce({
-      data: { error: false, code: 'OK', data: { ...metadata, bundleId: 'contents' } },
-    });
-  await expect(getVisitServices()).rejects.toThrow('AP_RESOURCE_TRUST_UNAVAILABLE');
-  expect(mockGet).toHaveBeenNthCalledWith(1, '/ap/rule-sets/current', {
-    params: { siteId: 'site' },
+  mockGet.mockResolvedValueOnce({
+    data: { error: false, code: 'OK', data: { ...metadata, bundleId: 'contents' } },
   });
-  expect(mockGet).toHaveBeenNthCalledWith(2, '/ap/content-bundles/current', {
+  await expect(getVisitServices()).rejects.toThrow('AP_RESOURCE_TRUST_UNAVAILABLE');
+  // Abrir AP no consulta el motor de reglas: solo los contenidos.
+  expect(mockGet).toHaveBeenCalledTimes(1);
+  expect(mockGet).toHaveBeenCalledWith('/ap/content-bundles/current', {
     params: { siteId: 'site' },
   });
   expect(expoSqliteDriver.open).not.toHaveBeenCalled();
