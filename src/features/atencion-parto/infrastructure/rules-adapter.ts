@@ -136,6 +136,24 @@ export function isFieldRequired(
   );
 }
 
+/** Código y nivel de cada alerta del motor; sin código propio, el de la regla con un ordinal. */
+export function alertRecordsOf(
+  alerts: readonly { readonly codigo?: string | null; readonly nivel?: string | null }[],
+  ruleIds: readonly string[],
+): { code: string; level: string }[] {
+  const rule = ruleIds[0] ?? 'AP';
+  const seen = new Set<string>();
+  return alerts.flatMap((alert, index) => {
+    const code =
+      typeof alert.codigo === 'string' && alert.codigo ? alert.codigo : `${rule}-A${index + 1}`;
+    if (seen.has(code)) return [];
+    seen.add(code);
+    return [
+      { code, level: typeof alert.nivel === 'string' && alert.nivel ? alert.nivel : 'informativa' },
+    ];
+  });
+}
+
 /** Evaluador fijado a un paquete: las visitas se evalúan siempre con su ruleSetId original. */
 export function createRulesAdapter(ruleSetId: string, now: () => string): VisitResources {
   const engine = engineFor(ruleSetId);
@@ -262,6 +280,7 @@ export function createRulesAdapter(ruleSetId: string, now: () => string): VisitR
             : []),
         ],
         guidance: decision.conductas.map((conducta) => conducta.mensaje),
+        alertRecords: alertRecordsOf(decision.alertas, decision.reglasDisparadas),
         eligible,
         nextScreen,
         complete:
