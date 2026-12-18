@@ -4,7 +4,7 @@
  * @author Jhon E. Perez Y.
  * @version 1.0.0
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Button, Text, TextInput } from 'react-native-paper';
 import { colors, designTokens } from '../../../core/theme';
@@ -33,6 +33,29 @@ export function LaborReview({ visit, busy, run, closeObservation, onDirty }: Pro
       : null,
   );
   const [rate, setRate] = useState(String(visit.fields.velocidad_oxitocina_registrada ?? ''));
+  const [conductionFeedback, setConductionFeedback] = useState('');
+  const [savedConduction, setSavedConduction] = useState<{
+    available: boolean;
+    rate: number | null;
+  } | null>(() =>
+    typeof visit.fields.oxitocina_disponible === 'boolean'
+      ? {
+          available: visit.fields.oxitocina_disponible,
+          rate:
+            visit.fields.oxitocina_disponible &&
+            typeof visit.fields.velocidad_oxitocina_registrada === 'number'
+              ? visit.fields.velocidad_oxitocina_registrada
+              : null,
+        }
+      : null,
+  );
+  useEffect(() => {
+    if (visit.screen !== 'P-17') return;
+    const currentRate = available && rate !== '' ? Number(rate) : null;
+    const unchanged =
+      savedConduction?.available === available && savedConduction?.rate === currentRate;
+    onDirty(!unchanged && (available !== null || rate !== ''));
+  }, [visit.screen, available, rate, savedConduction, onDirty]);
   const f = visit.fields;
   const destination = laborDestination(visit);
   const score = bishop === '' ? null : Number(bishop);
@@ -109,12 +132,20 @@ export function LaborReview({ visit, busy, run, closeObservation, onDirty }: Pro
     );
   if (visit.screen === 'P-17') {
     const eligible = typeof f.contracciones_10 === 'number' && f.contracciones_10 <= 2;
+    const currentRate = available && rate !== '' ? Number(rate) : null;
+    const alreadySaved =
+      savedConduction !== null &&
+      savedConduction.available === available &&
+      savedConduction.rate === currentRate;
     return (
       <View style={styles.card}>
         <Text variant="titleMedium">Conducción del trabajo de parto</Text>
         <Text>Contracciones en 10 minutos: {f.contracciones_10 ?? 'Sin dato'}</Text>
         {eligible ? (
-          choose('¿Hay oxitocina para conducción?', available, setAvailable)
+          choose('¿Hay oxitocina para conducción?', available, (value) => {
+            setAvailable(value);
+            setConductionFeedback('');
+          })
         ) : (
           <Text>Conducta pendiente de validación para este resultado.</Text>
         )}
@@ -126,6 +157,7 @@ export function LaborReview({ visit, busy, run, closeObservation, onDirty }: Pro
               value={rate}
               onChangeText={(value) => {
                 setRate(value);
+                setConductionFeedback('');
                 onDirty(true);
               }}
               keyboardType="number-pad"
@@ -137,21 +169,39 @@ export function LaborReview({ visit, busy, run, closeObservation, onDirty }: Pro
           </>
         )}
         {eligible && available !== null && (
-          <Button
-            mode="contained"
-            disabled={
-              busy || (available && rate !== '' && ![12, 24, 36, 48, 60].includes(Number(rate)))
-            }
-            onPress={() =>
-              void run({
-                kind: 'conduction-record',
-                available,
-                rate: available && rate ? Number(rate) : null,
-              })
-            }
-          >
-            Guardar registro
-          </Button>
+          <>
+            <Button
+              mode="contained"
+              disabled={
+                busy ||
+                alreadySaved ||
+                (available && rate !== '' && ![12, 24, 36, 48, 60].includes(Number(rate)))
+              }
+              onPress={() => {
+                setConductionFeedback('');
+                void run({
+                  kind: 'conduction-record',
+                  available,
+                  rate: currentRate,
+                }).then((saved) => {
+                  if (saved) setSavedConduction({ available, rate: currentRate });
+                  setConductionFeedback(
+                    saved
+                      ? 'Registro guardado en el dispositivo. Pendiente de sincronizar.'
+                      : 'No se pudo guardar el registro. Conserva los datos y reintenta.',
+                  );
+                });
+              }}
+            >
+              Guardar registro
+            </Button>
+            <Text accessibilityLiveRegion="polite">
+              {conductionFeedback ||
+                (alreadySaved
+                  ? 'Sin cambios por guardar.'
+                  : 'Al guardar, permanecerás en esta pantalla.')}
+            </Text>
+          </>
         )}
         <Button disabled={busy} onPress={() => void run({ kind: 'latent' })}>
           Volver a fase latente
