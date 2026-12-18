@@ -15,6 +15,8 @@ const messages: Readonly<Record<string, string>> = {
   AP_SESSION_UNAVAILABLE: 'No se pudo verificar el acceso a Atención al Parto. Revisa tu conexión.',
   AP_RULES_MISSING: 'No hay reglas clínicas publicadas para el contexto actual.',
   AP_RULES_UNAVAILABLE: 'No se pudo consultar el servicio de reglas clínicas.',
+  AP_RULES_NOT_DOWNLOADED:
+    'Este equipo aún no tiene las reglas clínicas. Conéctate e inicia sesión para descargarlas.',
   AP_CONTENTS_MISSING: 'No hay contenidos publicados para el contexto actual.',
   AP_CONTENTS_UNAVAILABLE: 'No se pudo consultar el catálogo de contenidos.',
   AP_RESOURCE_TRUST_UNAVAILABLE:

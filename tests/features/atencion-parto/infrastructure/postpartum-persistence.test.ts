@@ -18,7 +18,7 @@ import {
   activeParameters,
   resetParameters,
 } from '../../../../src/features/atencion-parto/infrastructure/active-parameters';
-import { formDefinitions } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
+import { testRulePayload } from '../../../support/rule-package';
 
 const t = (time: string) => `2026-12-11T${time}:00-05:00`;
 let clock = t('10:00');
@@ -111,7 +111,7 @@ async function seeded() {
 }
 
 type Ctx = Awaited<ReturnType<typeof seeded>>;
-const source = (formDefinitions as unknown as { parametros: Record<string, unknown> }).parametros;
+const source = (testRulePayload as unknown as { parametros: Record<string, unknown> }).parametros;
 const custom = parseClinicalParameters({ ...source, version: 'AP-param-1.2.0' });
 
 async function postpartum(ctx: Ctx, params = BUNDLED_PARAMETERS) {

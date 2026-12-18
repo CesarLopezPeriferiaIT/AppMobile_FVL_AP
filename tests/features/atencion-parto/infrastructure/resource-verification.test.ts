@@ -14,7 +14,7 @@ import {
   inspectResourceManifest,
   refreshRulePackage,
 } from '../../../../src/features/atencion-parto/infrastructure/resource-repository';
-import { formDefinitions } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
+import { testRulePayload } from '../../../support/rule-package';
 
 jest.mock('expo-crypto', () => {
   const crypto = jest.requireActual<typeof import('node:crypto')>('node:crypto');
@@ -28,9 +28,9 @@ jest.mock('expo-crypto', () => {
   };
 });
 
-// Sección `parametros` del motor (misma fuente que la build).
+// Sección `parametros` del paquete de prueba (el publicado en la BD).
 const motorParameters = () =>
-  (formDefinitions as unknown as { parametros: Record<string, unknown> }).parametros;
+  (testRulePayload as unknown as { parametros: Record<string, unknown> }).parametros;
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const keyJson = JSON.stringify({
@@ -121,7 +121,7 @@ const packages = () => {
       },
       evaluatorVersion: payload.version,
       register: jest.fn(),
-      bundledPayload: payload,
+      activate: jest.fn(),
     },
   };
 };
@@ -151,6 +151,7 @@ it.each(['signed', 'pending'] as const)(
     expect(saved.get('rules')).toEqual(pack);
     expect(active()).toBe('rules');
     expect(deps.register).toHaveBeenCalledWith('rules', payload);
+    expect(deps.activate).toHaveBeenCalledWith('rules');
     // Al abrir AP: no consulta reglas; solo contenidos.
     const client = http(signedContents, bytes);
     await expect(

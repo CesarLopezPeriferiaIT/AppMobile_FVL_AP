@@ -19,7 +19,7 @@ import {
   softToneAlert,
   validatePostpartumControl,
 } from '../../../../src/features/atencion-parto/domain/postpartum';
-import { formDefinitions } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
+import { testRulePayload } from '../../../support/rule-package';
 
 const t = (time: string, day = '11') => `2026-12-${day}T${time}:00-05:00`;
 const control = (time: string, id: string): ClinicalFact => ({
@@ -31,7 +31,7 @@ const control = (time: string, id: string): ClinicalFact => ({
   value: { tono: 'Contraído' },
 });
 const raw = () =>
-  JSON.parse(JSON.stringify((formDefinitions as unknown as { parametros: unknown }).parametros));
+  JSON.parse(JSON.stringify((testRulePayload as unknown as { parametros: unknown }).parametros));
 
 describe('HU-34 · parámetros versionados', () => {
   it('los valores empaquetados coinciden con la sección del paquete de reglas', () => {
