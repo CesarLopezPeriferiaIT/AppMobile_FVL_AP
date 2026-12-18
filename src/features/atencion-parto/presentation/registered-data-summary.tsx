@@ -13,7 +13,7 @@ import { Text } from 'react-native-paper';
 import { colors, designTokens } from '../../../core/theme';
 import { INTAKE_FLOW } from '../domain/intake-flow';
 import type { Capture } from '../domain/visit';
-import { formDefinitions, type FieldDefinition } from '../infrastructure/rules-adapter';
+import { formDefinitionsFor, type FieldDefinition } from '../infrastructure/rules-adapter';
 import { formatDateOnlyForDisplay, formatDateTimeForDisplay } from './date-only';
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -148,40 +148,59 @@ const HIDDEN = new Set([
   'confirmar_cierre',
 ]);
 
-const fields = formDefinitions.campos as Readonly<Record<string, FieldDefinition>>;
-const screens = formDefinitions.pantallas as Readonly<
-  Record<string, { readonly titulo: string; readonly campos: readonly string[] }>
->;
+type SummaryDefinitions = {
+  readonly fields: Readonly<Record<string, FieldDefinition>>;
+  readonly screens: Readonly<
+    Record<string, { readonly titulo: string; readonly campos: readonly string[] }>
+  >;
+  readonly sectionOrder: readonly string[];
+};
 
-// Etapas con datos de formulario (P-08 es la lista de visitas, no una etapa clínica).
-const SECTION_ORDER: readonly string[] = [
-  ...new Set([...CLINICAL_ORDER, ...Object.keys(screens)]),
-].filter((screen) => screen !== 'P-08' && Boolean(screens[screen]));
+const summaryCache = new WeakMap<object, SummaryDefinitions>();
+
+/** Etiquetas y etapas del paquete de reglas vigente, descargado de la BD (no hay uno empaquetado). */
+function summaryDefinitions(): SummaryDefinitions {
+  const definitions = formDefinitionsFor();
+  const cached = summaryCache.get(definitions);
+  if (cached) return cached;
+  const screens = definitions.pantallas as SummaryDefinitions['screens'];
+  const model: SummaryDefinitions = {
+    fields: definitions.campos as SummaryDefinitions['fields'],
+    screens,
+    // Etapas con datos de formulario (P-08 es la lista de visitas, no una etapa clínica).
+    sectionOrder: [...new Set([...CLINICAL_ORDER, ...Object.keys(screens)])].filter(
+      (screen) => screen !== 'P-08' && Boolean(screens[screen]),
+    ),
+  };
+  summaryCache.set(definitions, model);
+  return model;
+}
 
 /** Ubica un dato: su etapa, «Resultados y cierre» o no se muestra. */
 export function classifyField(field: string): string | 'resultados' | 'oculto' {
   if (HIDDEN.has(field)) return 'oculto';
   if (STEP_EXTRA[field]) return STEP_EXTRA[field];
-  const owner = SECTION_ORDER.find((screen) => screens[screen]?.campos.includes(field));
+  const { sectionOrder, screens } = summaryDefinitions();
+  const owner = sectionOrder.find((screen) => screens[screen]?.campos.includes(field));
   return owner ?? 'resultados';
 }
 
 /** Indica si el dato tiene una etiqueta legible (del motor o de la app). */
 export const hasReadableLabel = (field: string): boolean =>
-  Boolean(fields[field]?.etiqueta ?? EXTRA_LABEL[field]);
+  Boolean(summaryDefinitions().fields[field]?.etiqueta ?? EXTRA_LABEL[field]);
 
 const present = (value: Value | undefined): boolean =>
   value !== null && value !== undefined && value !== '';
 
 const unitOf = (field: string): string => {
-  const unit = fields[field]?.unidad;
+  const unit = summaryDefinitions().fields[field]?.unidad;
   return unit && unit !== 'semanas' && unit !== 'días' ? ` ${unit}` : '';
 };
 
 /** Formats a stored value for reading: dates, units, decimals and yes/no. */
 export function displayValue(field: string, value: Value | undefined): string {
   if (!present(value)) return 'Sin dato';
-  const definition = fields[field];
+  const definition = summaryDefinitions().fields[field];
   if (typeof value === 'boolean') return value ? 'Sí' : 'No';
   if (definition?.tipo === 'fecha') return formatDateOnlyForDisplay(String(value)) ?? String(value);
   if (definition?.tipo === 'fechaHora' || EXTRA_DATETIME.has(field))
@@ -196,7 +215,7 @@ export function displayValue(field: string, value: Value | undefined): string {
 }
 
 const labelOf = (field: string): string =>
-  fields[field]?.etiqueta ??
+  summaryDefinitions().fields[field]?.etiqueta ??
   EXTRA_LABEL[field] ??
   field.charAt(0).toUpperCase() + field.slice(1).replaceAll('_', ' ');
 
@@ -256,8 +275,9 @@ export function sectionsOf(values: Capture): readonly Section[] {
   const sections: Section[] = [];
   // Las casillas de criterios se muestran como etiquetas marcadas, no como «No» repetidos.
   const isCheckbox = (field: string) =>
-    fields[field]?.tipo === 'booleano' && /^remision_/.test(field);
-  for (const screen of SECTION_ORDER) {
+    summaryDefinitions().fields[field]?.tipo === 'booleano' && /^remision_/.test(field);
+  const { sectionOrder, screens } = summaryDefinitions();
+  for (const screen of sectionOrder) {
     const definition = screens[screen]!;
     const own = definition.campos.filter((field) => !placed.has(field));
     own.forEach((field) => placed.add(field));

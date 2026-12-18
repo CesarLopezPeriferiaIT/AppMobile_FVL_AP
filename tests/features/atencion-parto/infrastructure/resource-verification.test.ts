@@ -116,7 +116,7 @@ const packages = () => {
       },
       evaluatorVersion: payload.version,
       register: jest.fn(),
-      bundledPayload: payload,
+      activate: jest.fn(),
     },
   };
 };
@@ -146,6 +146,7 @@ it.each(['signed', 'pending'] as const)(
     expect(saved.get('rules')).toEqual(pack);
     expect(active()).toBe('rules');
     expect(deps.register).toHaveBeenCalledWith('rules', payload);
+    expect(deps.activate).toHaveBeenCalledWith('rules');
     // Al abrir AP: no consulta reglas; solo contenidos.
     const client = http(signedContents, bytes);
     await expect(
