@@ -12,7 +12,7 @@ import {
 } from '../../../../src/features/atencion-parto/infrastructure/rule-refresh';
 import { useRuleRefreshOnLogin } from '../../../../src/features/atencion-parto/presentation/use-rule-refresh-on-login';
 import * as repository from '../../../../src/features/atencion-parto/infrastructure/resource-repository';
-import { bundledRulePayload } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
+import { activateRulePackage } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
 
 const mockListeners: ((current: { status: string }, previous: { status: string }) => void)[] = [];
 const mockSession = jest.fn();
@@ -108,5 +108,6 @@ it('el hook del layout escucha la sesión y deja de escuchar al desmontarse', as
   const stop = subscribeRuleRefreshOnLogin();
   expect(mockListeners).toHaveLength(1);
   stop();
-  expect(rulePackageDeps.bundledPayload).toBe(bundledRulePayload);
+  expect(rulePackageDeps.activate).toBe(activateRulePackage);
+  expect(rulePackageDeps).not.toHaveProperty('bundledPayload');
 });

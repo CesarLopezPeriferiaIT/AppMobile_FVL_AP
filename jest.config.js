@@ -16,6 +16,8 @@ module.exports = {
   ),
   modulePaths: ['<rootDir>/node_modules'],
   testMatch: ['<rootDir>/tests/**/*.test.ts?(x)'],
+  // La app no trae reglas empaquetadas: cada archivo de pruebas parte con el paquete de prueba vigente.
+  setupFilesAfterEnv: ['<rootDir>/tests/support/rule-package.setup.ts'],
   collectCoverageFrom: [
     'src/core/**/*.{ts,tsx}',
     'src/features/*/domain/**/*.{ts,tsx}',
