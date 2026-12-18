@@ -2,7 +2,8 @@
  * Actualización del motor de reglas después del login: una consulta a Reglas Clínicas (que lo lee de la
  * BD) tras cada login exitoso (correo y código, o PIN) y solo con conexión. Lo descargado queda como
  * versión activa en SQLite; sin conexión o ante un fallo, la app sigue con la versión que ya tenía.
- * Las pantallas de AP no consultan el motor: usan la versión activa local.
+ * Las pantallas de AP no consultan el motor: usan la versión activa local. La app no trae reglas
+ * empaquetadas: sin ninguna descargada, AP la descarga al abrirse o queda bloqueada.
  *
  * @author Jhon E. Perez Y.
  * @version 1.0.0
@@ -14,7 +15,7 @@ import { authenticationSessionState } from '../../authentication/session-state';
 import { refreshRulePackage } from './resource-repository';
 import { getResourceTrustPolicy } from './resource-trust-policy';
 import { createSqliteRulePackageStore } from './rule-package-store';
-import { bundledRulePayload, EVALUATOR_VERSION, registerRulePackage } from './rules-adapter';
+import { activateRulePackage, EVALUATOR_VERSION, registerRulePackage } from './rules-adapter';
 
 type SessionResult = Awaited<ReturnType<ReturnType<typeof getAuthServices>['loadApSession']>>;
 
@@ -50,7 +51,7 @@ export const rulePackageDeps = {
   store: createSqliteRulePackageStore(),
   evaluatorVersion: EVALUATOR_VERSION,
   register: registerRulePackage,
-  bundledPayload: bundledRulePayload,
+  activate: activateRulePackage,
 };
 
 export const ruleRefresh = createRuleRefreshOnLogin({

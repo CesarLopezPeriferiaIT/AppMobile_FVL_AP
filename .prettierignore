@@ -6,3 +6,5 @@ coverage/
 dist/
 package-lock.json
 *.md
+# Copia literal del paquete de reglas publicado en la BD (se compara por huella).
+tests/support/fixtures/

@@ -3,7 +3,6 @@ import type { AxiosInstance } from 'axios';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { canonicalJson } from '../../../../src/features/atencion-parto/infrastructure/resource-verification';
 import {
-  bundledRuleSetId,
   loadCurrentResources,
   refreshRulePackage,
 } from '../../../../src/features/atencion-parto/infrastructure/resource-repository';
@@ -82,15 +81,15 @@ function http(...responses: unknown[]) {
   return { client: { get } as unknown as Pick<AxiosInstance, 'get'>, get };
 }
 
-const bundledPayload = { version: 'AP-base-1.3.0', umbral: 'empaquetado' };
-
 function packages(initial: Record<string, unknown> = {}, activeId: string | null = null) {
   const saved = new Map<string, unknown>(Object.entries(initial));
   const register = jest.fn();
+  const activate = jest.fn();
   let active = activeId;
   return {
     saved,
     register,
+    activate,
     active: () => active,
     deps: {
       store: {
@@ -106,7 +105,7 @@ function packages(initial: Record<string, unknown> = {}, activeId: string | null
       },
       evaluatorVersion: '1.0.0',
       register,
-      bundledPayload,
+      activate,
     },
   };
 }
@@ -133,6 +132,7 @@ describe('tras el login: consulta del motor', () => {
     expect(store.saved.get('v1')).toEqual(pack);
     expect(store.register).toHaveBeenCalledWith('v1', pack.payload);
     expect(store.active()).toBe('v1');
+    expect(store.activate).toHaveBeenCalledWith('v1');
   });
 
   it('no vuelve a descargar un paquete que ya está guardado', async () => {
@@ -227,6 +227,8 @@ describe('al abrir AP: versión local, sin consultar el motor', () => {
     expect(get).toHaveBeenCalledWith('/ap/content-bundles/current', { params: { siteId: 'sede' } });
     expect(store.register).toHaveBeenCalledWith('v0', old.payload);
     expect(store.register).toHaveBeenCalledWith('v1', pack.payload);
+    expect(store.activate).toHaveBeenCalledTimes(1);
+    expect(store.activate).toHaveBeenCalledWith('v0');
   });
 
   it('si la activa falta o está dañada, usa la guardada más reciente que verifique', async () => {
@@ -242,9 +244,25 @@ describe('al abrir AP: versión local, sin consultar el motor', () => {
     });
   });
 
-  it('sin ninguna guardada usa el motor empaquetado, con el mismo id que asigna el backend', async () => {
-    const expected = `ap-reglas-${createHash('sha256').update(canonicalJson(bundledPayload)).digest('hex').slice(0, 16)}`;
-    await expect(bundledRuleSetId(bundledPayload)).resolves.toBe(expected);
+  it('sin ninguna guardada la descarga de la BD antes de abrir AP (no hay reglas empaquetadas)', async () => {
+    const pack = rulePackage('v1', '1.5.0');
+    const { client, get } = http(contents, referenceOf(pack), pack);
+    const store = packages();
+    await expect(load(client, store.deps)).resolves.toMatchObject({
+      ruleSetId: 'v1',
+      ruleSetVersion: 'AP-base-1.5.0',
+    });
+    expect(get).toHaveBeenNthCalledWith(2, '/ap/rule-sets/current', {
+      params: { siteId: 'sede' },
+    });
+    expect(get).toHaveBeenNthCalledWith(3, '/ap/rule-sets/v1', { params: { siteId: 'sede' } });
+    expect(store.saved.get('v1')).toEqual(pack);
+    expect(store.register).toHaveBeenCalledWith('v1', pack.payload);
+    expect(store.active()).toBe('v1');
+    expect(store.activate).toHaveBeenCalledWith('v1');
+  });
+
+  it('sin ninguna guardada y sin poder descargarla, AP queda bloqueada', async () => {
     const broken = packages();
     broken.deps.store.all = async () => {
       throw new Error('sqlite');
@@ -252,11 +270,11 @@ describe('al abrir AP: versión local, sin consultar el motor', () => {
     broken.deps.store.getActiveId = async () => {
       throw new Error('sqlite');
     };
-    await expect(load(http(contents).client, broken.deps)).resolves.toMatchObject({
-      ruleSetId: expected,
-      ruleSetVersion: 'AP-base-1.3.0',
-    });
+    await expect(load(http(contents, new Error('offline')).client, broken.deps)).rejects.toThrow(
+      /AP_RULES/,
+    );
     expect(broken.register).not.toHaveBeenCalled();
+    expect(broken.activate).not.toHaveBeenCalled();
   });
 
   it('rechaza contenidos vencidos', async () => {

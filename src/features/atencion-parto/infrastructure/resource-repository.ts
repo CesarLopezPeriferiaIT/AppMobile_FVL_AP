@@ -1,8 +1,6 @@
 import { isAxiosError, type AxiosInstance } from 'axios';
-import { CryptoDigestAlgorithm, CryptoEncoding, digestStringAsync } from 'expo-crypto';
 import { isRecord, isNonBlankString } from '../../../core/network/api-envelope';
 import {
-  canonicalJson,
   parseTrustedResourceKeys,
   verifyContentArtifact,
   verifyContentBundle,
@@ -117,8 +115,8 @@ export interface RulePackageDeps {
   readonly evaluatorVersion: string;
   /** Activa en memoria el motor de un paquete ya verificado. */
   readonly register: (ruleSetId: string, payload: Record<string, unknown>) => void;
-  /** JSON del motor empaquetado en la app: versión de trabajo cuando aún no hay ninguna guardada. */
-  readonly bundledPayload: Record<string, unknown>;
+  /** Deja como vigente en memoria un paquete ya registrado. */
+  readonly activate: (ruleSetId: string) => void;
 }
 
 type TrustedKeysOrPending = Parameters<typeof verifyRuleSetPackage>[3];
@@ -150,20 +148,12 @@ const verifyStored = (
   ).catch(() => null);
 };
 
-/** Mismo identificador que asigna Reglas Clínicas: `ap-reglas-` + huella SHA-256 del JSON del motor. */
-export async function bundledRuleSetId(payload: Record<string, unknown>): Promise<string> {
-  const digest = await digestStringAsync(CryptoDigestAlgorithm.SHA256, canonicalJson(payload), {
-    encoding: CryptoEncoding.HEX,
-  });
-  return `ap-reglas-${digest.toLowerCase().slice(0, 16)}`;
-}
-
 /**
- * Tras un login exitoso con conexión: consulta el motor vigente en Reglas Clínicas (que lo lee de la
- * BD), lo descarga solo si cambió, lo verifica, lo guarda en SQLite y lo deja como versión activa.
- * Cualquier fallo deja intacta la versión activa anterior.
+ * Consulta el motor vigente en Reglas Clínicas (que lo lee de la BD), lo descarga solo si cambió, lo
+ * verifica, lo guarda en SQLite y lo deja como versión activa. Cualquier fallo deja intacta la
+ * versión activa anterior.
  */
-export async function refreshRulePackage(
+async function downloadRuleSet(
   http: Pick<AxiosInstance, 'get'>,
   siteId: string,
   trustPolicy: ResourceTrustPolicy,
@@ -206,12 +196,35 @@ export async function refreshRulePackage(
   }
   deps.register(verified.ruleSetId, verified.payload);
   await deps.store.setActiveId(verified.ruleSetId);
+  deps.activate(verified.ruleSetId);
+  return verified;
+}
+
+/** Tras un login exitoso con conexión: descarga de la BD el paquete vigente (ver `downloadRuleSet`). */
+export async function refreshRulePackage(
+  http: Pick<AxiosInstance, 'get'>,
+  siteId: string,
+  trustPolicy: ResourceTrustPolicy,
+  trustedKeysJson: string | undefined,
+  appVersion: string,
+  deps: RulePackageDeps,
+  now = Date.now(),
+) {
+  const verified = await downloadRuleSet(
+    http,
+    siteId,
+    trustPolicy,
+    trustedKeysJson,
+    appVersion,
+    deps,
+    now,
+  );
   return { ruleSetId: verified.ruleSetId, ruleSetVersion: String(verified.payload.version) };
 }
 
 /**
  * Versión de trabajo sin consultar la red: la activa guardada; si falta o está dañada, la guardada
- * más reciente que verifique; si no hay ninguna, el JSON empaquetado en la app.
+ * más reciente que verifique; si no hay ninguna, null (la app no trae reglas empaquetadas).
  */
 async function workingRuleSet(
   siteId: string,
@@ -233,13 +246,14 @@ async function workingRuleSet(
     deps.register(verified.ruleSetId, verified.payload);
     working ??= verified;
   }
-  if (working) return working;
-  return { ruleSetId: await bundledRuleSetId(deps.bundledPayload), payload: deps.bundledPayload };
+  if (working) deps.activate(working.ruleSetId);
+  return working;
 }
 
 /**
- * Recursos para abrir AP. Las reglas salen de la versión activa local (no se consultan aquí: se
- * actualizan tras el login); los contenidos se siguen verificando en línea. En `signed` se exige firma.
+ * Recursos para abrir AP. Las reglas salen de la versión activa local (se actualizan tras el login);
+ * si el equipo aún no tiene ninguna, se descargan aquí de la BD y, si no se puede, AP queda bloqueada.
+ * Los contenidos se siguen verificando en línea. En `signed` se exige firma.
  */
 export async function loadCurrentResources(
   http: Pick<AxiosInstance, 'get'>,
@@ -260,7 +274,9 @@ export async function loadCurrentResources(
     now,
   );
   const trustedKeys = trustedKeysFor(trustPolicy, trustedKeysJson);
-  const rules = await workingRuleSet(siteId, trustedKeys, deps, appVersion);
+  const rules =
+    (await workingRuleSet(siteId, trustedKeys, deps, appVersion)) ??
+    (await downloadRuleSet(http, siteId, trustPolicy, trustedKeysJson, appVersion, deps, now));
   const contents = await verifyContentBundle(
     contentsReference,
     siteId,
