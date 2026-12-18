@@ -40,14 +40,14 @@ interface Engine {
   evaluarCondicion(condition: unknown, data: Capture): boolean | null;
 }
 
-interface BundledMotor extends Engine {
+interface EngineModule {
   readonly VERSION_EVALUADOR: string;
   crearMotor(configuracion: unknown): Engine;
 }
 
-// Metro watches only this existing motor directory outside the mobile project.
+// Evaluador incorporado a la app; las reglas que ejecuta llegan siempre de la BD (Reglas Clínicas).
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const bundled = require('../../../../../motor_reglas_ap/src/motor.js') as BundledMotor;
+const engineModule = require('./rules-engine/motor.js') as EngineModule;
 // Formularios del módulo sobre la configuración de cada paquete de reglas.
 const withModuleForms = (configuration: Engine['configuracion']) => ({
   ...configuration,
@@ -59,35 +59,53 @@ const withModuleForms = (configuration: Engine['configuracion']) => ({
     },
   },
 });
-/** Formularios del paquete empaquetado; para una visita use `formDefinitionsFor(visit.ruleSetId)`. */
-export const formDefinitions = withModuleForms(bundled.configuracion);
-/** JSON del motor tal como viene en la app: versión de trabajo si aún no hay ninguna descargada. */
-export const bundledRulePayload = bundled.configuracion as unknown as Record<string, unknown>;
+/** Formularios de un paquete de reglas, con los campos propios del módulo. */
+export type FormDefinitions = ReturnType<typeof withModuleForms>;
 /** Versión del evaluador que se compara con `evaluatorCompatibility` de los paquetes publicados. */
-export const EVALUATOR_VERSION = bundled.VERSION_EVALUADOR;
+export const EVALUATOR_VERSION = engineModule.VERSION_EVALUADOR;
 
-// Paquetes verificados (descargados o leídos de SQLite) por ruleSetId. Un id sin paquete registrado
-// corresponde a las visitas evaluadas con el JSON empaquetado, que sigue siendo el respaldo.
+/** Ningún paquete de reglas descargado de la BD y verificado en este equipo. */
+export const RULES_NOT_DOWNLOADED = 'AP_RULES_NOT_DOWNLOADED';
+
+// Paquetes verificados (descargados o leídos de SQLite) por ruleSetId, y el vigente del equipo.
 const registered = new Map<string, Engine>();
-const formsByEngine = new WeakMap<Engine, typeof formDefinitions>([[bundled, formDefinitions]]);
+const formsByEngine = new WeakMap<Engine, FormDefinitions>();
+let activeRuleSetId: string | null = null;
 
 /** Registra el motor de un paquete ya verificado. Idempotente: un ruleSetId no cambia de contenido. */
 export function registerRulePackage(ruleSetId: string, payload: Record<string, unknown>): void {
-  if (!registered.has(ruleSetId)) registered.set(ruleSetId, bundled.crearMotor(payload));
+  if (!registered.has(ruleSetId)) registered.set(ruleSetId, engineModule.crearMotor(payload));
+}
+
+/** Deja como vigente un paquete ya registrado: lo usan las visitas nuevas y las vistas generales. */
+export function activateRulePackage(ruleSetId: string): void {
+  if (!registered.has(ruleSetId)) throw new Error(RULES_NOT_DOWNLOADED);
+  activeRuleSetId = ruleSetId;
 }
 
 export const isRulePackageRegistered = (ruleSetId: string): boolean => registered.has(ruleSetId);
 
+/** Indica si el equipo ya tiene un paquete de reglas descargado de la BD y verificado. */
+export const hasActiveRulePackage = (): boolean => activeRuleSetId !== null;
+
 /** Solo pruebas: vuelve al estado inicial del registro. */
 export function resetRegisteredRulePackages(): void {
   registered.clear();
+  activeRuleSetId = null;
 }
 
-const engineFor = (ruleSetId?: string): Engine =>
-  (ruleSetId !== undefined && registered.get(ruleSetId)) || bundled;
+// Una visita usa el paquete con que empezó; si ese no está en el equipo, el vigente. Sin ninguno
+// descargado no hay respaldo empaquetado: la captura se bloquea hasta descargarlo de la BD.
+const engineFor = (ruleSetId?: string): Engine => {
+  const engine =
+    (ruleSetId !== undefined && registered.get(ruleSetId)) ||
+    (activeRuleSetId !== null && registered.get(activeRuleSetId));
+  if (!engine) throw new Error(RULES_NOT_DOWNLOADED);
+  return engine;
+};
 
 /** Formularios con los que se captura una visita: los de su paquete de reglas fijado. */
-export function formDefinitionsFor(ruleSetId?: string): typeof formDefinitions {
+export function formDefinitionsFor(ruleSetId?: string): FormDefinitions {
   const engine = engineFor(ruleSetId);
   let forms = formsByEngine.get(engine);
   if (!forms) {

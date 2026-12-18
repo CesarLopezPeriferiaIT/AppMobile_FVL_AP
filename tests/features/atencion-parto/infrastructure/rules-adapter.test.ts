@@ -1,15 +1,22 @@
 import {
+  activateRulePackage,
   alertRecordsOf,
   createRulesAdapter,
   EVALUATOR_VERSION,
-  formDefinitions,
   formDefinitionsFor,
+  hasActiveRulePackage,
   isFieldRequired,
   isFieldVisible,
   isRulePackageRegistered,
   registerRulePackage,
   resetRegisteredRulePackages,
+  RULES_NOT_DOWNLOADED,
 } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
+import {
+  TEST_RULE_SET_ID,
+  testRulePayload,
+  installTestRulePackage,
+} from '../../../support/rule-package';
 
 const rules = createRulesAdapter('AP-base-1.3.0', () => '2026-12-03T12:00:00Z');
 const eligible = {
@@ -50,7 +57,7 @@ it('does not turn a new P-01 intake into an emergency admission', () => {
 });
 it('preserves validation and the exact version of the existing motor', () => {
   expect(rules.evaluate('P-01', {}).errors.length).toBeGreaterThan(0);
-  // Un ruleSetId sin paquete registrado (visitas previas) se evalúa con el JSON empaquetado.
+  // Un ruleSetId sin paquete registrado (visitas previas) se evalúa con el vigente descargado de la BD.
   expect(
     createRulesAdapter('other-version', () => '2026-12-03T12:00:00Z').evaluate('P-01', eligible)
       .eligible,
@@ -282,10 +289,13 @@ it('routes bleeding to P-09 only for the eligible AP admission scope approved in
 });
 
 describe('paquetes publicados por ruleSetId', () => {
-  afterEach(() => resetRegisteredRulePackages());
+  afterEach(() => {
+    resetRegisteredRulePackages();
+    installTestRulePackage();
+  });
 
   const withThreshold = (dias: number) => {
-    const payload = JSON.parse(JSON.stringify(formDefinitions)) as {
+    const payload = JSON.parse(JSON.stringify(testRulePayload)) as {
       reglas: { id: string; condicion: { all: { variable: string; valor: unknown }[] } }[];
     };
     const rule = payload.reglas.find((item) => item.id === 'AP-006')!;
@@ -293,7 +303,7 @@ describe('paquetes publicados por ruleSetId', () => {
     return payload as unknown as Record<string, unknown>;
   };
 
-  it('evalúa cada visita con su paquete y deja intacto el empaquetado', () => {
+  it('evalúa cada visita con su paquete y deja intacto el vigente', () => {
     registerRulePackage('pkg-280', withThreshold(280));
     registerRulePackage('pkg-280', withThreshold(1));
     expect(isRulePackageRegistered('pkg-280')).toBe(true);
@@ -303,12 +313,34 @@ describe('paquetes publicados por ruleSetId', () => {
     expect(published.evaluate('P-01', eligible).eligible).not.toBe(true);
     expect(published.evaluate('P-01', { ...eligible, eg_semanas: 40 }).eligible).toBe(true);
     expect(rules.evaluate('P-01', eligible).eligible).toBe(true);
-    expect(formDefinitionsFor('pkg-280').version).toBe(formDefinitions.version);
-    expect(formDefinitionsFor()).toBe(formDefinitions);
+    expect(formDefinitionsFor('pkg-280').version).toBe(testRulePayload.version);
+    expect(formDefinitionsFor()).toBe(formDefinitionsFor(TEST_RULE_SET_ID));
     expect(isFieldVisible('eg_semanas', {}, 'pkg-280')).toBe(true);
     expect(isFieldRequired('eg_semanas', 'P-01', {}, 'pkg-280')).toBe(true);
     resetRegisteredRulePackages();
     expect(isRulePackageRegistered('pkg-280')).toBe(false);
+  });
+
+  it('sin un paquete descargado de la BD bloquea la evaluación: la app no trae reglas', () => {
+    resetRegisteredRulePackages();
+    expect(hasActiveRulePackage()).toBe(false);
+    expect(() => formDefinitionsFor()).toThrow(RULES_NOT_DOWNLOADED);
+    expect(() => formDefinitionsFor('visita-previa')).toThrow(RULES_NOT_DOWNLOADED);
+    expect(() => createRulesAdapter('visita-previa', () => '2026-12-03T12:00:00Z')).toThrow(
+      RULES_NOT_DOWNLOADED,
+    );
+    expect(() => isFieldVisible('eg_semanas', {})).toThrow(RULES_NOT_DOWNLOADED);
+    expect(() => isFieldRequired('eg_semanas', 'P-01', {})).toThrow(RULES_NOT_DOWNLOADED);
+    expect(() => activateRulePackage('sin-registrar')).toThrow(RULES_NOT_DOWNLOADED);
+  });
+
+  it('usa el paquete activado como vigente para los ruleSetId que no están en el equipo', () => {
+    registerRulePackage('pkg-280', withThreshold(280));
+    activateRulePackage('pkg-280');
+    expect(hasActiveRulePackage()).toBe(true);
+    const previous = createRulesAdapter('visita-previa', () => '2026-12-03T12:00:00Z');
+    expect(previous.evaluate('P-01', eligible).eligible).not.toBe(true);
+    expect(formDefinitionsFor('visita-previa')).toBe(formDefinitionsFor('pkg-280'));
   });
 
   it('expone la versión del evaluador para validar compatibilidad', () => {
