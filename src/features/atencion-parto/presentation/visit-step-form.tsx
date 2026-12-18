@@ -56,7 +56,7 @@ export function VisitStepForm({
   ruleSetId,
 }: {
   readonly screen: ScreenId;
-  /** Paquete de reglas fijado a la visita; sin él se usa el empaquetado. */
+  /** Paquete de reglas fijado a la visita; sin él se usa el vigente descargado de la BD. */
   readonly ruleSetId?: string;
   readonly initial: Capture;
   readonly busy: boolean;

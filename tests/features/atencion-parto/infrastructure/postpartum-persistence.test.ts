@@ -9,16 +9,16 @@ import { createVisitRepository } from '../../../../src/features/atencion-parto/i
 import { advanceIntrapartum } from '../../../../src/features/atencion-parto/application/intrapartum';
 import { closeVisitLocally } from '../../../../src/features/atencion-parto/application/visit-lifecycle';
 import type { Visit } from '../../../../src/features/atencion-parto/domain/visit';
-import {
-  BUNDLED_PARAMETERS,
-  parseClinicalParameters,
-} from '../../../../src/features/atencion-parto/domain/clinical-parameters';
+import { parseClinicalParameters } from '../../../../src/features/atencion-parto/domain/clinical-parameters';
 import { settleParameters } from '../../../../src/features/atencion-parto/infrastructure/parameter-copy';
 import {
+  activateParameters,
   activeParameters,
+  hasActiveParameters,
+  PARAMETERS_NOT_DOWNLOADED,
   resetParameters,
 } from '../../../../src/features/atencion-parto/infrastructure/active-parameters';
-import { testRulePayload } from '../../../support/rule-package';
+import { testParameters, testRulePayload } from '../../../support/rule-package';
 
 const t = (time: string) => `2026-12-11T${time}:00-05:00`;
 let clock = t('10:00');
@@ -114,7 +114,7 @@ type Ctx = Awaited<ReturnType<typeof seeded>>;
 const source = (testRulePayload as unknown as { parametros: Record<string, unknown> }).parametros;
 const custom = parseClinicalParameters({ ...source, version: 'AP-param-1.2.0' });
 
-async function postpartum(ctx: Ctx, params = BUNDLED_PARAMETERS) {
+async function postpartum(ctx: Ctx, params = testParameters) {
   const act = (visit: Visit, action: Parameters<typeof advanceIntrapartum>[2]) =>
     advanceIntrapartum(ctx.repository, visit, action, id, now, params);
   clock = t('10:01');
@@ -132,7 +132,14 @@ describe('HU-29 a HU-32 · alumbramiento, posparto, anticoncepción y egreso', (
   it('CA-29-01/02: abre P-23 en fase Posparto y exige el uterotónico', async () => {
     const ctx = await seeded();
     await expect(
-      advanceIntrapartum(ctx.repository, ctx.visit, { kind: 'open-placenta' }, id, now),
+      advanceIntrapartum(
+        ctx.repository,
+        ctx.visit,
+        { kind: 'open-placenta' },
+        id,
+        now,
+        testParameters,
+      ),
     ).rejects.toThrow('INTRAPARTUM_ACTION_NOT_AVAILABLE');
     const { act, visit: born } = await postpartum(ctx, custom);
     const opened = await act(born, { kind: 'open-placenta' });
@@ -391,6 +398,7 @@ describe('HU-33 · intento de llamada', () => {
         { kind: 'call-attempt', reason: ' ', number: '123' },
         id,
         now,
+        testParameters,
       ),
     ).rejects.toThrow('CALL_ATTEMPT_INVALID');
     await expect(
@@ -400,6 +408,7 @@ describe('HU-33 · intento de llamada', () => {
         { kind: 'call-attempt', reason: 'x', number: 'abc' },
         id,
         now,
+        testParameters,
       ),
     ).rejects.toThrow('CALL_ATTEMPT_INVALID');
     const saved = await advanceIntrapartum(
@@ -408,6 +417,7 @@ describe('HU-33 · intento de llamada', () => {
       { kind: 'call-attempt', reason: ` ${'m'.repeat(250)} `, number: '+57 (2) 331-9090' },
       id,
       now,
+      testParameters,
     );
     expect(saved.clinicalFacts?.at(-1)).toMatchObject({
       type: 'intento_llamada',
@@ -416,15 +426,15 @@ describe('HU-33 · intento de llamada', () => {
     });
     expect(String(saved.clinicalFacts?.at(-1)?.value.motivo)).toHaveLength(200);
     await expect(
-      advanceIntrapartum(ctx.repository, visit, { kind: 'open-placenta' }, id, now),
+      advanceIntrapartum(ctx.repository, visit, { kind: 'open-placenta' }, id, now, testParameters),
     ).rejects.toThrow('INTRAPARTUM_NOT_AVAILABLE');
   });
 });
 
 describe('HU-34 · copia local de parámetros', () => {
-  afterEach(resetParameters);
+  afterEach(() => activateParameters(testParameters));
 
-  it('activa y guarda los verificados; sin ellos usa la copia válida o los empaquetados', async () => {
+  it('activa y guarda los verificados; sin ellos usa la copia válida y, sin copia, bloquea AP', async () => {
     const ctx = await seeded();
     const base = { ruleSetId: 'rules', evaluate: jest.fn() };
     const published = { ...source, version: 'AP-param-1.3.0' };
@@ -440,10 +450,29 @@ describe('HU-34 · copia local de parámetros', () => {
     expect(activeParameters().version).toBe('AP-param-1.3.0');
     // La copia es por sede y no se mezcla con la copia de módulos.
     expect(await ctx.repository.readModuleBundle('site')).toBeNull();
-    await settleParameters(ctx.repository, 'other', base);
-    expect(activeParameters()).toBe(BUNDLED_PARAMETERS);
+    // Sin copia de la sede ni parámetros publicados válidos no hay valores propios de la app.
+    await expect(settleParameters(ctx.repository, 'other', base)).rejects.toThrow(
+      PARAMETERS_NOT_DOWNLOADED,
+    );
+    expect(hasActiveParameters()).toBe(false);
+    expect(() => activeParameters()).toThrow(PARAMETERS_NOT_DOWNLOADED);
     await ctx.repository.replaceParameterCopy('site', '{"schema":"otro"}');
-    await settleParameters(ctx.repository, 'site', base);
-    expect(activeParameters()).toBe(BUNDLED_PARAMETERS);
+    await expect(settleParameters(ctx.repository, 'site', base)).rejects.toThrow(
+      PARAMETERS_NOT_DOWNLOADED,
+    );
+    expect(hasActiveParameters()).toBe(false);
+  });
+
+  it('sin poder leer la copia local tampoco usa valores propios', async () => {
+    const failing = {
+      readParameterCopy: async () => {
+        throw new Error('sqlite');
+      },
+      replaceParameterCopy: jest.fn(),
+    };
+    await expect(
+      settleParameters(failing, 'site', { ruleSetId: 'rules', evaluate: jest.fn() }),
+    ).rejects.toThrow(PARAMETERS_NOT_DOWNLOADED);
+    expect(failing.replaceParameterCopy).not.toHaveBeenCalled();
   });
 });

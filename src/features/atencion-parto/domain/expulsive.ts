@@ -5,7 +5,7 @@
  * @version 1.0.0
  */
 import { latestFact, type ClinicalFact } from './clinical-fact';
-import { BUNDLED_PARAMETERS, type ClinicalParameters } from './clinical-parameters';
+import type { ClinicalParameters } from './clinical-parameters';
 import type { PartogramEntry } from './partogram';
 import { elapsedMinutes } from './protocol';
 import type { Capture } from './visit';
@@ -19,9 +19,6 @@ export function parityOf(fields: Capture): Parity | null {
     return births === 0 ? 'Nulípara' : 'Multípara';
   return fields.paridad === 'Nulípara' || fields.paridad === 'Multípara' ? fields.paridad : null;
 }
-
-export const EXPULSIVE_LIMIT_MINUTES: Readonly<Record<Parity, number>> =
-  BUNDLED_PARAMETERS.expulsiveLimitMinutes;
 
 /** Hora propuesta: primera toma vigente con 10 cm (con tacto o de la apertura). */
 export function proposedExpulsiveStart(entries: readonly PartogramEntry[]): string | null {
@@ -55,7 +52,7 @@ export function expulsiveStatus(
   facts: readonly ClinicalFact[] | undefined,
   fields: Capture,
   now: string,
-  params: ClinicalParameters = BUNDLED_PARAMETERS,
+  params: ClinicalParameters,
 ): ExpulsiveStatus {
   const startAt = expulsiveStart(entries, facts);
   if (!startAt) return { kind: 'no-start' };

@@ -15,6 +15,7 @@ import {
   postpartumErrorMessage,
 } from '../../../../src/features/atencion-parto/presentation/postpartum-screens';
 import { VisitScreen } from '../../../../src/features/atencion-parto/presentation/visit-screen';
+import { testParameters } from '../../../support/rule-package';
 
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: jest.fn(), canGoBack: () => true, replace: jest.fn() },
@@ -114,7 +115,7 @@ async function show(
   } as unknown as VisitRepository;
   const clock = () => new Date().toISOString();
   const intrapartum = jest.fn((current: Visit, action: Parameters<typeof advanceIntrapartum>[2]) =>
-    advanceIntrapartum(repository, current, action, () => `id-${++seq}`, clock),
+    advanceIntrapartum(repository, current, action, () => `id-${++seq}`, clock, testParameters),
   );
   const closeVisit = jest.fn((current: Visit, closure: Parameters<typeof closeVisitLocally>[2]) =>
     closeVisitLocally(repository, current, closure, () => `id-${++seq}`, clock, 'AP-param-1.0.0'),

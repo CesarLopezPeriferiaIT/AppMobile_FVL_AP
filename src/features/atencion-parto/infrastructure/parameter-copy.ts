@@ -5,12 +5,26 @@
  * @version 1.0.0
  */
 import type { VisitResources } from '../application/ports';
-import { BUNDLED_PARAMETERS, parseClinicalParameters } from '../domain/clinical-parameters';
-import { activateParameters } from './active-parameters';
+import { parseClinicalParameters, type ClinicalParameters } from '../domain/clinical-parameters';
+import {
+  activateParameters,
+  PARAMETERS_NOT_DOWNLOADED,
+  resetParameters,
+} from './active-parameters';
+
+const parseCopy = (stored: string | null): ClinicalParameters | null => {
+  if (!stored) return null;
+  try {
+    return parseClinicalParameters(JSON.parse(stored));
+  } catch {
+    return null;
+  }
+};
 
 /**
- * HU-34: activa los parámetros verificados y reemplaza la copia local; sin parámetros publicados
- * usa la última copia válida de la sede y, si no hay o no valida, los empaquetados.
+ * HU-34: activa los parámetros verificados del paquete vigente y reemplaza la copia local; si el
+ * paquete no los trae válidos, usa la última copia válida de la sede (también descargada de la BD).
+ * Sin ninguna, AP queda bloqueada: la app no trae parámetros propios.
  */
 export async function settleParameters(
   repository: {
@@ -25,10 +39,10 @@ export async function settleParameters(
     activateParameters(resources.parameters);
     return;
   }
-  try {
-    const stored = await repository.readParameterCopy(siteId);
-    activateParameters(stored ? parseClinicalParameters(JSON.parse(stored)) : BUNDLED_PARAMETERS);
-  } catch {
-    activateParameters(BUNDLED_PARAMETERS);
+  const copy = parseCopy(await repository.readParameterCopy(siteId).catch(() => null));
+  if (!copy) {
+    resetParameters();
+    throw new Error(PARAMETERS_NOT_DOWNLOADED);
   }
+  activateParameters(copy);
 }

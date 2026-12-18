@@ -1,12 +1,12 @@
 /**
- * Versioned clinical parameters, their schema validation and the bundled values.
+ * Versioned clinical parameters and their schema validation.
  *
  * @author Jhon E. Perez Y.
  * @version 1.0.0
  */
-// Parámetros clínicos versionados (HU-34). La versión empaquetada coincide con la sección
-// `parametros` de `reglas_ap.json`; una versión publicada por U-03 la reemplaza si pasa la
-// validación de esquema y rangos (NFR-2934-03). Lo pendiente nunca dispara conducta.
+// Parámetros clínicos versionados (HU-34). Llegan solo de la BD, en la sección `parametros` del
+// paquete de reglas, y se usan si pasan la validación de esquema y rangos (NFR-2934-03). La app no
+// trae valores propios. Lo pendiente nunca dispara conducta.
 export type CellValue = number | 'pendiente';
 export type TevCell = CellValue | { readonly sin_tev: CellValue; readonly con_tev: CellValue };
 export interface IntervalRow<T> {
@@ -154,72 +154,3 @@ export function rowFor<T>(table: readonly IntervalRow<T>[], value: number): Inte
     ) ?? null
   );
 }
-
-/** Valores empaquetados: idénticos a `reglas_ap.json` → `parametros` (AP-param-1.0.0). */
-export const BUNDLED_PARAMETERS: ClinicalParameters = parseClinicalParameters({
-  schema: 'fvl.ap.parametros.v1',
-  version: 'AP-param-1.0.0',
-  progreso_max_min_por_cm: { 5: 360, 6: 300, 7: 180, 8: 150, 9: 120 },
-  detencion_min: { dinamica: 240, oxitocina: 360 },
-  expulsivo_limite_min: { Nulípara: 180, Multípara: 120 },
-  reevaluacion_ventana_min: [15, 30],
-  posparto: { intervalo_min: 15, ventana_min: 120 },
-  egreso_controles_dias: { primer: [7, 10], segundo: 21 },
-  anticoncepcion: {
-    diu_min: [
-      { hasta: 10, categoria: 2 },
-      { desde: 10, desde_incluido: true, hasta: 40320, categoria: 2 },
-      { desde: 40320, categoria: 1 },
-    ],
-    sin_lactancia_dias: [
-      {
-        hasta: 21,
-        valores: { implante: 1, solo_progestina: 1, medroxiprogesterona: 2, orales_combinados: 4 },
-      },
-      {
-        desde: 21,
-        hasta: 42,
-        valores: {
-          implante: 1,
-          solo_progestina: 1,
-          medroxiprogesterona: { sin_tev: 1, con_tev: 2 },
-          orales_combinados: { sin_tev: 2, con_tev: 3 },
-        },
-      },
-      {
-        desde: 42,
-        valores: { implante: 1, solo_progestina: 1, medroxiprogesterona: 1, orales_combinados: 1 },
-      },
-    ],
-    con_lactancia_dias: [
-      {
-        hasta: 21,
-        valores: { implante: 2, solo_progestina: 2, medroxiprogesterona: 2, orales_combinados: 4 },
-      },
-      {
-        desde: 21,
-        hasta: 30,
-        valores: {
-          implante: 1,
-          solo_progestina: 1,
-          medroxiprogesterona: { sin_tev: 1, con_tev: 'pendiente' },
-          orales_combinados: { sin_tev: 3, con_tev: 4 },
-        },
-      },
-      {
-        desde: 30,
-        hasta: 42,
-        valores: {
-          implante: 1,
-          solo_progestina: 1,
-          medroxiprogesterona: { sin_tev: 1, con_tev: 2 },
-          orales_combinados: { sin_tev: 2, con_tev: 'pendiente' },
-        },
-      },
-      {
-        desde: 42,
-        valores: { implante: 1, solo_progestina: 1, medroxiprogesterona: 1, orales_combinados: 2 },
-      },
-    ],
-  },
-});

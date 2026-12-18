@@ -5,7 +5,7 @@
  * @version 1.0.0
  */
 import { currentFacts, latestFact, type ClinicalFact } from './clinical-fact';
-import { BUNDLED_PARAMETERS, type ClinicalParameters } from './clinical-parameters';
+import type { ClinicalParameters } from './clinical-parameters';
 
 /** Alumbramiento y posparto inmediato (HU-29, HU-30). Funciones puras con reloj y parámetros. */
 export const UTEROTONIC_OPTIONS = [
@@ -43,7 +43,7 @@ export function postpartumSchedule(
   birthAt: string,
   facts: readonly ClinicalFact[] | undefined,
   now: string,
-  params: ClinicalParameters = BUNDLED_PARAMETERS,
+  params: ClinicalParameters,
 ): PostpartumSchedule {
   const birth = Date.parse(birthAt);
   const step = params.postpartum.intervalMinutes * 60_000;

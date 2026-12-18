@@ -6,6 +6,7 @@ import type { Capture, Visit } from '../../../../src/features/atencion-parto/dom
 import { VisitScreen } from '../../../../src/features/atencion-parto/presentation/visit-screen';
 import { PENDING_LABEL } from '../../../../src/features/atencion-parto/presentation/intrapartum-screens';
 import type { VisitServices } from '../../../../src/features/atencion-parto/infrastructure/visit-services';
+import { testParameters } from '../../../support/rule-package';
 
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), canGoBack: () => true, replace: jest.fn() },
@@ -88,7 +89,7 @@ async function show(initial: Visit, time: string) {
   } as unknown as VisitRepository;
   const clock = () => new Date().toISOString();
   const intrapartum = jest.fn((current: Visit, action: Parameters<typeof advanceIntrapartum>[2]) =>
-    advanceIntrapartum(repository, current, action, () => `id-${++seq}`, clock),
+    advanceIntrapartum(repository, current, action, () => `id-${++seq}`, clock, testParameters),
   );
   const open = async () =>
     ({

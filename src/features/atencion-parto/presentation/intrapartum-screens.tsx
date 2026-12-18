@@ -42,6 +42,7 @@ import {
   elapsedMinutes,
 } from '../domain/protocol';
 import type { Visit } from '../domain/visit';
+import { activeParameters } from '../infrastructure/active-parameters';
 import { validationStatus } from '../infrastructure/rules-adapter';
 import { ClinicalCheckbox, ClinicalCheckboxGroup } from './clinical-checkbox';
 import { DateOnlyField } from './date-only-field';
@@ -185,8 +186,16 @@ export function ProtocolBanner({
 export function ProgressPanel({ visit, busy, now, run }: Props) {
   if (!visit.partogram) return null;
   const entries = currentEntries(visit.partogram);
-  const progress = laborProgress(entries, now);
-  const arrest = arrestOfActivePhase(entries, visit.clinicalFacts, now, visit.fields.membranas);
+  // HU-34: umbrales de los parámetros clínicos descargados de la BD.
+  const params = activeParameters();
+  const progress = laborProgress(entries, now, params);
+  const arrest = arrestOfActivePhase(
+    entries,
+    visit.clinicalFacts,
+    now,
+    visit.fields.membranas,
+    params,
+  );
   const amniotomy = latestFact(visit.clinicalFacts, 'amniotomia');
   const analgesia = latestFact(visit.clinicalFacts, 'analgesia');
   const dynamics = latestFact(visit.clinicalFacts, 'dinamica_adecuada');
@@ -326,7 +335,13 @@ export function ExpulsiveScreen({ visit, busy, now, run }: Props) {
   const [birthAt, setBirthAt] = useState<string | null>(null);
   const [error, setError] = useState('');
   const entries = visit.partogram ? currentEntries(visit.partogram) : [];
-  const status = expulsiveStatus(entries, visit.clinicalFacts, visit.fields, now);
+  const status = expulsiveStatus(
+    entries,
+    visit.clinicalFacts,
+    visit.fields,
+    now,
+    activeParameters(),
+  );
   const birth = birthRecorded(visit.clinicalFacts);
   const amniotomy = latestFact(visit.clinicalFacts, 'amniotomia');
   async function saveBirth() {
@@ -467,7 +482,7 @@ export function MonitoringScreen({ visit, busy, now, run }: Props) {
     reassessment.value.fallo === true &&
     Date.parse(reassessment.clinicalAt) >= Date.parse(protocol.startedAt),
   );
-  const window = protocol ? reassessmentWindow(protocol.startedAt, now) : null;
+  const window = protocol ? reassessmentWindow(protocol.startedAt, now, activeParameters()) : null;
   const hypotension = protocol ? persistentHypotension(entries, protocol.startedAt) : false;
   return (
     <View style={styles.card} testID="ap-monitoring-screen">

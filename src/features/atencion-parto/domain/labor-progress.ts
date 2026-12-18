@@ -5,7 +5,7 @@
  * @version 1.0.0
  */
 import { latestFact, type ClinicalFact } from './clinical-fact';
-import { BUNDLED_PARAMETERS, type ClinicalParameters } from './clinical-parameters';
+import type { ClinicalParameters } from './clinical-parameters';
 import type { PartogramEntry } from './partogram';
 import { elapsedMinutes } from './protocol';
 
@@ -14,9 +14,6 @@ import { elapsedMinutes } from './protocol';
  * vigentes (`currentEntries`), los hechos vigentes y el instante actual.
  * Los tiempos se cuentan en minutos completos desde la hora clínica (decisión Q1A).
  */
-
-/** Máximo por centímetro en minutos (FL-FA02, V-19), desde los parámetros versionados (HU-34). */
-export const MAX_MINUTES_BY_CM = BUNDLED_PARAMETERS.progressMaxMinutesByCm;
 
 const dilationOf = (entry: PartogramEntry): number | null => {
   const value = entry.fields.dilatacion;
@@ -62,7 +59,7 @@ export type ProgressStatus =
 export function laborProgress(
   entries: readonly PartogramEntry[],
   now: string,
-  params: ClinicalParameters = BUNDLED_PARAMETERS,
+  params: ClinicalParameters,
 ): ProgressStatus {
   const anchor = dilationAnchor(entries, now);
   const maxMinutes = anchor ? params.progressMaxMinutesByCm[anchor.dilation] : undefined;
@@ -106,8 +103,8 @@ export function arrestOfActivePhase(
   entries: readonly PartogramEntry[],
   facts: readonly ClinicalFact[] | undefined,
   now: string,
-  membranesAtOpening?: unknown,
-  params: ClinicalParameters = BUNDLED_PARAMETERS,
+  membranesAtOpening: unknown,
+  params: ClinicalParameters,
 ): ArrestResult {
   const { dinamica, oxitocina } = params.arrestMinutes;
   const anchor = dilationAnchor(entries, now);

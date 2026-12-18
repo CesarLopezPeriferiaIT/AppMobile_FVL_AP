@@ -9,6 +9,7 @@ import { createVisitRepository } from '../../../../src/features/atencion-parto/i
 import { advanceIntrapartum } from '../../../../src/features/atencion-parto/application/intrapartum';
 import { closeVisitLocally } from '../../../../src/features/atencion-parto/application/visit-lifecycle';
 import type { Visit } from '../../../../src/features/atencion-parto/domain/visit';
+import { testParameters } from '../../../support/rule-package';
 
 const t = (time: string) => `2026-12-11T${time}:00-05:00`;
 let clock = t('10:00');
@@ -128,6 +129,7 @@ it('guarda hechos con revisiones inmutables, los recupera y los envía en la cop
     { kind: 'fact', type: 'amniotomia', at: t('09:00'), value: { realizada: true } },
     id,
     now,
+    testParameters,
   );
   const factId = current.clinicalFacts![0]!.id;
   current = await advanceIntrapartum(
@@ -136,6 +138,7 @@ it('guarda hechos con revisiones inmutables, los recupera y los envía en la cop
     { kind: 'fact', type: 'amniotomia', at: t('09:05'), value: { realizada: true }, factId },
     id,
     now,
+    testParameters,
   );
   current = await advanceIntrapartum(
     repository,
@@ -143,6 +146,7 @@ it('guarda hechos con revisiones inmutables, los recupera y los envía en la cop
     { kind: 'fact', type: 'analgesia', at: t('09:10'), value: { tipo: 'Epidural' } },
     id,
     now,
+    testParameters,
   );
   const reloaded = (await repository.get('visit'))!;
   expect(reloaded.clinicalFacts!.map((f) => [f.type, f.revision])).toEqual([
@@ -171,6 +175,7 @@ it('guarda hechos con revisiones inmutables, los recupera y los envía en la cop
       { kind: 'fact', type: 'analgesia', at: t('11:00'), value: {} },
       id,
       now,
+      testParameters,
     ),
   ).rejects.toThrow('INVALID_FACT_TIME');
   await expect(
@@ -180,6 +185,7 @@ it('guarda hechos con revisiones inmutables, los recupera y los envía en la cop
       { kind: 'fact', type: 'analgesia', at: t('09:00'), value: {}, factId },
       id,
       now,
+      testParameters,
     ),
   ).rejects.toThrow('FACT_NOT_FOUND');
 });
@@ -193,6 +199,7 @@ it('un fallo al guardar no deja hechos huérfanos', async () => {
       { kind: 'fact', type: 'amniotomia', at: t('09:00'), value: {} },
       id,
       now,
+      testParameters,
     ),
   ).rejects.toThrow('VISIT_CHANGED');
   expect(sqlite.prepare('SELECT COUNT(*) n FROM ap_clinical_fact').get()).toEqual({ n: 0 });
@@ -207,6 +214,7 @@ it('reanimación: un protocolo activo por tipo, reevaluación sin fallo lo termi
     { kind: 'start-protocol', type: 'reanimacion_fetal' },
     id,
     now,
+    testParameters,
   );
   expect(current.screen).toBe('P-21');
   await expect(
@@ -216,6 +224,7 @@ it('reanimación: un protocolo activo por tipo, reevaluación sin fallo lo termi
       { kind: 'start-protocol', type: 'reanimacion_fetal' },
       id,
       now,
+      testParameters,
     ),
   ).rejects.toThrow('INTRAPARTUM_ACTION_NOT_AVAILABLE');
   expect(() =>
@@ -244,6 +253,7 @@ it('reanimación: un protocolo activo por tipo, reevaluación sin fallo lo termi
     { kind: 'reassess', failed: false },
     id,
     now,
+    testParameters,
   );
   const protocol = (await repository.get('visit'))!.protocols![0]!;
   expect(protocol).toMatchObject({ endedAt: t('10:20'), endReason: 'fallo_no' });
@@ -253,6 +263,7 @@ it('reanimación: un protocolo activo por tipo, reevaluación sin fallo lo termi
     { kind: 'start-protocol', type: 'reanimacion_fetal' },
     id,
     now,
+    testParameters,
   );
   expect((await repository.get('visit'))!.protocols).toHaveLength(2);
 });
@@ -266,6 +277,7 @@ it('reanimación con fallo: decisión de traslado prepara la remisión y permite
     { kind: 'start-protocol', type: 'reanimacion_fetal' },
     id,
     now,
+    testParameters,
   );
   await expect(
     advanceIntrapartum(
@@ -274,6 +286,7 @@ it('reanimación con fallo: decisión de traslado prepara la remisión y permite
       { kind: 'after-failure', decision: 'traslado' },
       id,
       now,
+      testParameters,
     ),
   ).rejects.toThrow('INTRAPARTUM_ACTION_NOT_AVAILABLE');
   clock = t('10:25');
@@ -283,6 +296,7 @@ it('reanimación con fallo: decisión de traslado prepara la remisión y permite
     { kind: 'reassess', failed: true },
     id,
     now,
+    testParameters,
   );
   current = await advanceIntrapartum(
     repository,
@@ -290,6 +304,7 @@ it('reanimación con fallo: decisión de traslado prepara la remisión y permite
     { kind: 'after-failure', decision: 'traslado' },
     id,
     now,
+    testParameters,
   );
   expect(current).toMatchObject({
     screen: 'P-25',
@@ -302,6 +317,7 @@ it('reanimación con fallo: decisión de traslado prepara la remisión y permite
     { kind: 'return-from-referral' },
     id,
     now,
+    testParameters,
   );
   expect(current.screen).toBe('P-21');
 });
@@ -315,6 +331,7 @@ it('parto inmediato tras fallo abre el expulsivo; el nacimiento exige hora y dej
     { kind: 'start-protocol', type: 'reanimacion_fetal' },
     id,
     now,
+    testParameters,
   );
   current = await advanceIntrapartum(
     repository,
@@ -322,6 +339,7 @@ it('parto inmediato tras fallo abre el expulsivo; el nacimiento exige hora y dej
     { kind: 'reassess', failed: true },
     id,
     now,
+    testParameters,
   );
   current = await advanceIntrapartum(
     repository,
@@ -329,15 +347,24 @@ it('parto inmediato tras fallo abre el expulsivo; el nacimiento exige hora y dej
     { kind: 'after-failure', decision: 'parto_inmediato' },
     id,
     now,
+    testParameters,
   );
   expect(current.screen).toBe('P-20');
-  current = await advanceIntrapartum(repository, current, { kind: 'open-prolapse' }, id, now);
+  current = await advanceIntrapartum(
+    repository,
+    current,
+    { kind: 'open-prolapse' },
+    id,
+    now,
+    testParameters,
+  );
   current = await advanceIntrapartum(
     repository,
     current,
     { kind: 'prolapse', confirmed: true },
     id,
     now,
+    testParameters,
   );
   expect(current.fields).toMatchObject({
     prolapso_confirmado: true,
@@ -349,10 +376,18 @@ it('parto inmediato tras fallo abre el expulsivo; el nacimiento exige hora y dej
     { kind: 'fact', type: 'medida_prolapso', at: t('10:00'), value: { medida: 'Oxígeno' } },
     id,
     now,
+    testParameters,
   );
   current = { ...current, screen: 'P-20' };
   await expect(
-    advanceIntrapartum(repository, current, { kind: 'birth', achieved: true, at: null }, id, now),
+    advanceIntrapartum(
+      repository,
+      current,
+      { kind: 'birth', achieved: true, at: null },
+      id,
+      now,
+      testParameters,
+    ),
   ).rejects.toThrow('BIRTH_TIME_REQUIRED');
   await expect(
     advanceIntrapartum(
@@ -361,6 +396,7 @@ it('parto inmediato tras fallo abre el expulsivo; el nacimiento exige hora y dej
       { kind: 'birth', achieved: true, at: t('11:00') },
       id,
       now,
+      testParameters,
     ),
   ).rejects.toThrow('INVALID_BIRTH_TIME');
 });
@@ -368,7 +404,14 @@ it('parto inmediato tras fallo abre el expulsivo; el nacimiento exige hora y dej
 it('prolapso: confirmación activa el código; descarte vuelve al origen o al tamizaje del ingreso', async () => {
   const { repository, visit } = await seeded();
   clock = t('10:00');
-  let current = await advanceIntrapartum(repository, visit, { kind: 'open-prolapse' }, id, now);
+  let current = await advanceIntrapartum(
+    repository,
+    visit,
+    { kind: 'open-prolapse' },
+    id,
+    now,
+    testParameters,
+  );
   expect(current).toMatchObject({ screen: 'P-22', fields: { origen_prolapso: 'P-18' } });
   current = await advanceIntrapartum(
     repository,
@@ -376,6 +419,7 @@ it('prolapso: confirmación activa el código; descarte vuelve al origen o al ta
     { kind: 'prolapse', confirmed: false },
     id,
     now,
+    testParameters,
   );
   expect(current).toMatchObject({
     screen: 'P-18',
@@ -398,6 +442,7 @@ it('prolapso: confirmación activa el código; descarte vuelve al origen o al ta
     { kind: 'prolapse', confirmed: false },
     id,
     now,
+    testParameters,
   );
   expect(current).toMatchObject({
     screen: 'P-06',
@@ -409,6 +454,7 @@ it('prolapso: confirmación activa el código; descarte vuelve al origen o al ta
     { kind: 'prolapse', confirmed: true },
     id,
     now,
+    testParameters,
   );
   const referral = await advanceIntrapartum(
     repository,
@@ -416,6 +462,7 @@ it('prolapso: confirmación activa el código; descarte vuelve al origen o al ta
     { kind: 'referral', origin: 'prolapso' },
     id,
     now,
+    testParameters,
   );
   expect(referral).toMatchObject({ screen: 'P-25', fields: { desenlace_preparado: 'Remisión' } });
   const closed = await closeVisitLocally(
@@ -438,6 +485,7 @@ it('nacimiento registrado termina los protocolos y cambia el tipo de paciente', 
     { kind: 'open', screen: 'P-21' },
     id,
     now,
+    testParameters,
   );
   current = await advanceIntrapartum(
     repository,
@@ -445,6 +493,7 @@ it('nacimiento registrado termina los protocolos y cambia el tipo de paciente', 
     { kind: 'start-protocol', type: 'reanimacion_fetal' },
     id,
     now,
+    testParameters,
   );
   current = await advanceIntrapartum(
     repository,
@@ -452,6 +501,7 @@ it('nacimiento registrado termina los protocolos y cambia el tipo de paciente', 
     { kind: 'open', screen: 'P-20' },
     id,
     now,
+    testParameters,
   );
   current = await advanceIntrapartum(
     repository,
@@ -459,6 +509,7 @@ it('nacimiento registrado termina los protocolos y cambia el tipo de paciente', 
     { kind: 'birth', achieved: true, at: t('09:55') },
     id,
     now,
+    testParameters,
   );
   expect(current.fields).toMatchObject({
     tipo_paciente: 'Puérpera',
@@ -471,6 +522,7 @@ it('nacimiento registrado termina los protocolos y cambia el tipo de paciente', 
     { kind: 'birth', achieved: false, at: null },
     id,
     now,
+    testParameters,
   );
   expect(notAchieved.clinicalFacts!.at(-1)!.value).toEqual({ logrado: false, hora: null });
   await expect(
@@ -480,6 +532,7 @@ it('nacimiento registrado termina los protocolos y cambia el tipo de paciente', 
       { kind: 'open', screen: 'P-18' },
       id,
       now,
+      testParameters,
     ),
   ).rejects.toThrow('INTRAPARTUM_NOT_AVAILABLE');
   await expect(
@@ -489,10 +542,18 @@ it('nacimiento registrado termina los protocolos y cambia el tipo de paciente', 
       { kind: 'open', screen: 'P-18' },
       id,
       now,
+      testParameters,
     ),
   ).rejects.toThrow('INTRAPARTUM_ACTION_NOT_AVAILABLE');
   await expect(
-    advanceIntrapartum(repository, current, { kind: 'return-from-referral' }, id, now),
+    advanceIntrapartum(
+      repository,
+      current,
+      { kind: 'return-from-referral' },
+      id,
+      now,
+      testParameters,
+    ),
   ).rejects.toThrow('INTRAPARTUM_ACTION_NOT_AVAILABLE');
 });
 
@@ -504,10 +565,18 @@ it('la detención o el expulsivo preparan la remisión desde el partograma', asy
     { kind: 'referral', origin: 'detencion' },
     id,
     now,
+    testParameters,
   );
   expect(referral).toMatchObject({ screen: 'P-25', fields: { origen_remision: 'P-18' } });
   await expect(
-    advanceIntrapartum(repository, visit, { kind: 'referral', origin: 'prolapso' }, id, now),
+    advanceIntrapartum(
+      repository,
+      visit,
+      { kind: 'referral', origin: 'prolapso' },
+      id,
+      now,
+      testParameters,
+    ),
   ).rejects.toThrow('INTRAPARTUM_ACTION_NOT_AVAILABLE');
 });
 
@@ -537,7 +606,14 @@ it('HU-32: solo el acuse de la operación de cierre cierra la visita y la retira
   expect(pending).toMatchObject({ closed: false, closeConfirmation: 'pending' });
   expect(await repository.list()).toMatchObject([{ id: 'visit', closeConfirmation: 'pending' }]);
   await expect(
-    advanceIntrapartum(repository, pending, { kind: 'open', screen: 'P-21' }, id, now),
+    advanceIntrapartum(
+      repository,
+      pending,
+      { kind: 'open', screen: 'P-21' },
+      id,
+      now,
+      testParameters,
+    ),
   ).rejects.toThrow('INTRAPARTUM_NOT_AVAILABLE');
   await expect(
     closeVisitLocally(repository, pending, { kind: 'unknown' }, id, now),

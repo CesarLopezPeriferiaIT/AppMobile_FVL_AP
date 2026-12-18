@@ -1,6 +1,5 @@
 import type { ClinicalFact } from '../../../../src/features/atencion-parto/domain/clinical-fact';
 import {
-  BUNDLED_PARAMETERS,
   parseClinicalParameters,
   rowFor,
 } from '../../../../src/features/atencion-parto/domain/clinical-parameters';
@@ -19,7 +18,7 @@ import {
   softToneAlert,
   validatePostpartumControl,
 } from '../../../../src/features/atencion-parto/domain/postpartum';
-import { testRulePayload } from '../../../support/rule-package';
+import { testParameters, testRulePayload } from '../../../support/rule-package';
 
 const t = (time: string, day = '11') => `2026-12-${day}T${time}:00-05:00`;
 const control = (time: string, id: string): ClinicalFact => ({
@@ -34,9 +33,9 @@ const raw = () =>
   JSON.parse(JSON.stringify((testRulePayload as unknown as { parametros: unknown }).parametros));
 
 describe('HU-34 · parámetros versionados', () => {
-  it('los valores empaquetados coinciden con la sección del paquete de reglas', () => {
-    expect(parseClinicalParameters(raw())).toEqual(BUNDLED_PARAMETERS);
-    expect(BUNDLED_PARAMETERS.version).toBe('AP-param-1.0.0');
+  it('la sección `parametros` del paquete publicado valida como AP-param-1.0.0', () => {
+    expect(parseClinicalParameters(raw())).toEqual(testParameters);
+    expect(testParameters.version).toBe('AP-param-1.0.0');
   });
 
   it('rechaza esquema, versión, rangos y celdas inválidos', () => {
@@ -79,7 +78,7 @@ describe('HU-34 · parámetros versionados', () => {
         fields: { dilatacion: 7 },
       },
     ];
-    expect(laborProgress(entries, t('10:01'))).toMatchObject({ kind: 'on-time' });
+    expect(laborProgress(entries, t('10:01'), testParameters)).toMatchObject({ kind: 'on-time' });
     expect(laborProgress(entries, t('10:01'), published)).toMatchObject({
       kind: 'exceeded',
       maxMinutes: 120,
@@ -87,7 +86,7 @@ describe('HU-34 · parámetros versionados', () => {
   });
 
   it('las filas usan bordes exclusivos salvo que se indique lo contrario', () => {
-    const table = BUNDLED_PARAMETERS.iudMinutes;
+    const table = testParameters.iudMinutes;
     expect(rowFor(table, 9)?.valor).toBe(2);
     expect(rowFor(table, 10)?.valor).toBe(2);
     expect(rowFor(table, 40320)).toBeNull();
@@ -97,7 +96,7 @@ describe('HU-34 · parámetros versionados', () => {
 
 describe('HU-29 y HU-30 · posparto inmediato', () => {
   it('CA-HU-30-01: nacimiento 10:00 → controles cada 15 min hasta las 12:00', () => {
-    const schedule = postpartumSchedule(t('10:00'), [], t('10:05'));
+    const schedule = postpartumSchedule(t('10:00'), [], t('10:05'), testParameters);
     expect(schedule.slots).toHaveLength(8);
     expect(schedule.slots[0]).toBe(new Date(t('10:15')).toISOString());
     expect(schedule.slots.at(-1)).toBe(new Date(t('12:00')).toISOString());
@@ -105,14 +104,21 @@ describe('HU-29 y HU-30 · posparto inmediato', () => {
   });
 
   it('el próximo control sigue al último y termina con la ventana', () => {
-    const after = postpartumSchedule(t('10:00'), [control('10:20', 'a')], t('10:25'));
+    const after = postpartumSchedule(
+      t('10:00'),
+      [control('10:20', 'a')],
+      t('10:25'),
+      testParameters,
+    );
     expect(after).toMatchObject({
       nextAt: new Date(t('10:35')).toISOString(),
       controls: 1,
       completed: false,
     });
-    expect(postpartumSchedule(t('10:00'), [control('11:50', 'b')], t('11:55')).nextAt).toBeNull();
-    expect(postpartumSchedule(t('10:00'), [], t('12:01'))).toMatchObject({
+    expect(
+      postpartumSchedule(t('10:00'), [control('11:50', 'b')], t('11:55'), testParameters).nextAt,
+    ).toBeNull();
+    expect(postpartumSchedule(t('10:00'), [], t('12:01'), testParameters)).toMatchObject({
       completed: true,
       nextAt: null,
     });
@@ -132,20 +138,28 @@ describe('HU-31 · anticoncepción postevento', () => {
   const base = { birthAt: t('10:00'), placentaAt: t('10:05') };
 
   it('CA-HU-31-01: sepsis Sí → DIU en categoría 4 sin pedir más datos', () => {
-    expect(contraceptionCategories({ ...base, sepsis: true }, t('10:10'))).toEqual({
+    expect(contraceptionCategories({ ...base, sepsis: true }, t('10:10'), testParameters)).toEqual({
       kind: 'sepsis',
       iud: 4,
     });
-    expect(contraceptionCategories({ ...base }, t('10:10'))).toEqual({ kind: 'needs-sepsis' });
+    expect(contraceptionCategories({ ...base }, t('10:10'), testParameters)).toEqual({
+      kind: 'needs-sepsis',
+    });
   });
 
   it('CA-HU-31-02: DIU a 5 minutos del alumbramiento → categoría 2', () => {
-    expect(contraceptionCategories({ ...base, sepsis: false }, t('10:10'))).toMatchObject({
+    expect(
+      contraceptionCategories({ ...base, sepsis: false }, t('10:10'), testParameters),
+    ).toMatchObject({
       iud: 2,
       iudMinutes: 5,
     });
     expect(
-      contraceptionCategories({ ...base, sepsis: false, placentaAt: null }, t('10:10')),
+      contraceptionCategories(
+        { ...base, sepsis: false, placentaAt: null },
+        t('10:10'),
+        testParameters,
+      ),
     ).toMatchObject({ iud: 'pendiente' });
   });
 
@@ -153,6 +167,7 @@ describe('HU-31 · anticoncepción postevento', () => {
     const result = contraceptionCategories(
       { ...base, sepsis: false, lactancia: 'Sin lactancia', tev: true },
       t('10:00', '20'),
+      testParameters,
     );
     expect(result).toMatchObject({
       days: 9,
@@ -164,7 +179,11 @@ describe('HU-31 · anticoncepción postevento', () => {
     const at = (day: number) =>
       new Date(Date.parse(base.birthAt) + day * 86_400_000 + 3_600_000).toISOString();
     const sin = (day: number, tev?: boolean) =>
-      contraceptionCategories({ ...base, sepsis: false, lactancia: 'Sin lactancia', tev }, at(day));
+      contraceptionCategories(
+        { ...base, sepsis: false, lactancia: 'Sin lactancia', tev },
+        at(day),
+        testParameters,
+      );
     expect(sin(21, true)).toMatchObject({ hormonal: { orales_combinados: 'pendiente' } });
     expect(sin(22, true)).toMatchObject({
       hormonal: { orales_combinados: 3, medroxiprogesterona: 2 },
@@ -174,11 +193,14 @@ describe('HU-31 · anticoncepción postevento', () => {
     const con = contraceptionCategories(
       { ...base, sepsis: false, lactancia: 'Con lactancia', tev: true },
       at(25),
+      testParameters,
     );
     expect(con).toMatchObject({
       hormonal: { medroxiprogesterona: 'pendiente', orales_combinados: 4 },
     });
-    expect(contraceptionCategories({ ...base, sepsis: false }, at(5))).toMatchObject({
+    expect(
+      contraceptionCategories({ ...base, sepsis: false }, at(5), testParameters),
+    ).toMatchObject({
       hormonal: 'necesita-lactancia',
     });
   });
@@ -187,6 +209,7 @@ describe('HU-31 · anticoncepción postevento', () => {
     const result = contraceptionCategories(
       { ...base, sepsis: false, lactancia: 'Sin lactancia', tev: true },
       t('10:00', '20'),
+      testParameters,
     );
     expect(chosenCategory(result, 'Anticonceptivos orales combinados')).toBe(4);
     expect(chosenCategory(result, 'DIU cobre')).toBe(2);
@@ -199,7 +222,7 @@ describe('HU-31 · anticoncepción postevento', () => {
 
 describe('HU-32 · egreso', () => {
   it('CA-HU-32-01: parto el 2026-11-24 → 2026-12-01 a 2026-12-04 y 2026-12-15', () => {
-    expect(suggestedControls('2026-11-24T22:30:00-05:00')).toEqual({
+    expect(suggestedControls('2026-11-24T22:30:00-05:00', testParameters)).toEqual({
       firstFrom: '2026-12-01',
       firstTo: '2026-12-04',
       second: '2026-12-15',

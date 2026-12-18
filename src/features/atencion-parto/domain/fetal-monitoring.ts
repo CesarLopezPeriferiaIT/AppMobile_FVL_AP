@@ -4,7 +4,7 @@
  * @author Jhon E. Perez Y.
  * @version 1.0.0
  */
-import { BUNDLED_PARAMETERS, type ClinicalParameters } from './clinical-parameters';
+import type { ClinicalParameters } from './clinical-parameters';
 import type { PartogramEntry } from './partogram';
 import { elapsedMinutes } from './protocol';
 
@@ -68,7 +68,7 @@ export type ReassessmentWindow = 'before' | 'open' | 'overdue';
 export function reassessmentWindow(
   startedAt: string,
   now: string,
-  params: ClinicalParameters = BUNDLED_PARAMETERS,
+  params: ClinicalParameters,
 ): ReassessmentWindow {
   const minutes = elapsedMinutes(startedAt, now);
   const [open, close] = params.reassessmentWindowMinutes;

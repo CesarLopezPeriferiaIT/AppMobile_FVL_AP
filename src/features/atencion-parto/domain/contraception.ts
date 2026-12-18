@@ -5,7 +5,6 @@
  * @version 1.0.0
  */
 import {
-  BUNDLED_PARAMETERS,
   HORMONAL_METHODS,
   rowFor,
   type CellValue,
@@ -57,7 +56,7 @@ export function contraceptionCategories(
     readonly placentaAt: string | null;
   },
   now: string,
-  params: ClinicalParameters = BUNDLED_PARAMETERS,
+  params: ClinicalParameters,
 ): ContraceptionResult {
   if (input.sepsis === true) return { kind: 'sepsis', iud: 4 };
   if (input.sepsis !== false) return { kind: 'needs-sepsis' };

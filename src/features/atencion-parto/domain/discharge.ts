@@ -4,7 +4,7 @@
  * @author Jhon E. Perez Y.
  * @version 1.0.0
  */
-import { BUNDLED_PARAMETERS, type ClinicalParameters } from './clinical-parameters';
+import type { ClinicalParameters } from './clinical-parameters';
 
 /** Egreso (HU-32). Fechas en días calendario sobre la fecha local de la sede (Colombia, UTC−5). */
 export const OUTCOMES = [
@@ -34,10 +34,7 @@ function addDays(date: Date, days: number) {
   return next.toISOString().slice(0, 10);
 }
 
-export function suggestedControls(
-  birthAt: string,
-  params: ClinicalParameters = BUNDLED_PARAMETERS,
-) {
+export function suggestedControls(birthAt: string, params: ClinicalParameters) {
   const birth = localDate(birthAt);
   const { first, second } = params.dischargeControlDays;
   return {

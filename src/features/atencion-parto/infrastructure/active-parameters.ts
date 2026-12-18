@@ -4,15 +4,22 @@
  * @author Jhon E. Perez Y.
  * @version 1.0.0
  */
-import { BUNDLED_PARAMETERS, type ClinicalParameters } from '../domain/clinical-parameters';
+import type { ClinicalParameters } from '../domain/clinical-parameters';
 
-// Versión activa en el proceso: la empaquetada hasta que se active una publicada y verificada.
-let active: ClinicalParameters = BUNDLED_PARAMETERS;
+/** Ningún juego de parámetros clínicos válido descargado de la BD en este equipo. */
+export const PARAMETERS_NOT_DOWNLOADED = 'AP_PARAMETERS_NOT_DOWNLOADED';
 
-export const activeParameters = (): ClinicalParameters => active;
+// Versión activa en el proceso: solo la descargada de la BD y validada. La app no trae valores propios.
+let active: ClinicalParameters | null = null;
+
+export function activeParameters(): ClinicalParameters {
+  if (!active) throw new Error(PARAMETERS_NOT_DOWNLOADED);
+  return active;
+}
+export const hasActiveParameters = (): boolean => active !== null;
 export function activateParameters(next: ClinicalParameters) {
   active = next;
 }
 export function resetParameters() {
-  active = BUNDLED_PARAMETERS;
+  active = null;
 }

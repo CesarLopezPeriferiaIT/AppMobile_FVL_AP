@@ -16,6 +16,7 @@ import { inspectResourceManifest } from '../../../../src/features/atencion-parto
 import { pendingInstitutionalTransport } from '../../../../src/features/atencion-parto/infrastructure/ap-sync-transport';
 import type { VisitOperation } from '../../../../src/features/atencion-parto/domain/sync-contract';
 import { create } from 'axios';
+import { testParameters, testRulePayload } from '../../../support/rule-package';
 jest.mock('expo-network', () => ({
   addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
@@ -77,8 +78,11 @@ const context = {
   scopeHash: 'scope',
   compatibility: { sessionContractVersion: 1 as const },
 };
+// Parámetros clínicos del paquete descargado (HU-34): la app no trae valores propios.
 const resources = {
   ruleSetId: 'rules',
+  parameters: testParameters,
+  parametersSource: testRulePayload.parametros as Record<string, unknown>,
   evaluate: () => ({
     errors: [],
     alerts: [],
@@ -146,6 +150,15 @@ it('evaluates each visit with the rule package it started with', async () => {
   expect(pinned.kind).toBe('invalid');
   expect(repository.save).toHaveBeenCalledTimes(1);
   await services.close();
+});
+
+it('no abre AP sin parámetros clínicos válidos descargados de la BD (HU-34)', async () => {
+  const withoutParameters = { ruleSetId: resources.ruleSetId, evaluate: resources.evaluate };
+  const closes = repository.close.mock.calls.length;
+  await expect(openVisitServices(context, withoutParameters)).rejects.toThrow(
+    'AP_PARAMETERS_NOT_DOWNLOADED',
+  );
+  expect(repository.close).toHaveBeenCalledTimes(closes + 1);
 });
 
 it('preserves an existing partition when its key is unavailable and closes on cipher failure', async () => {
@@ -411,7 +424,10 @@ it('uses an active verified permit on network loss and rejects expiry and reauth
   const loadResources = jest.spyOn(publications, 'loadCurrentResources').mockResolvedValue({
     ruleSetId: 'rules',
     ruleSetVersion: 'AP-base-1.5.0',
-    parameters: null,
+    parameters: {
+      parsed: testParameters,
+      source: testRulePayload.parametros as Record<string, unknown>,
+    },
     contentBundleId: 'test',
     contentVersion: '1',
     contentArtifactCount: 1,

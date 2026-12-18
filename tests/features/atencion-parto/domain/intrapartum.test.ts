@@ -29,6 +29,7 @@ import {
   type Protocol,
 } from '../../../../src/features/atencion-parto/domain/protocol';
 import type { Capture } from '../../../../src/features/atencion-parto/domain/visit';
+import { testParameters } from '../../../support/rule-package';
 
 const day = '2026-12-11T';
 let seq = 0;
@@ -57,18 +58,21 @@ const fact = (
 describe('HU-23 · progreso de la fase activa', () => {
   it('CA-HU-23-01: 7 cm desde las 08:00 alerta a las 11:01 y no a las 11:00', () => {
     const entries = [take('08:00', { dilatacion: 7 })];
-    expect(laborProgress(entries, at('11:00'))).toMatchObject({ kind: 'on-time', maxMinutes: 180 });
-    const late = laborProgress(entries, at('11:01'));
+    expect(laborProgress(entries, at('11:00'), testParameters)).toMatchObject({
+      kind: 'on-time',
+      maxMinutes: 180,
+    });
+    const late = laborProgress(entries, at('11:01'), testParameters);
     expect(late).toMatchObject({ kind: 'exceeded', dilation: 7, minutes: 181 });
     expect(progressMessage(late)).toBe(
       '7 cm por más de 3 h: considere titular oxitocina o amniotomía.',
     );
-    expect(progressMessage(laborProgress(entries, at('11:00')))).toBeNull();
+    expect(progressMessage(laborProgress(entries, at('11:00'), testParameters))).toBeNull();
   });
 
   it('CA-HU-23-02: 5 cm a las 06:00 y 6 cm a las 11:00 no alertan', () => {
     const entries = [take('06:00', { dilatacion: 5 }), take('11:00', { dilatacion: 6 })];
-    expect(laborProgress(entries, at('11:00'))).toMatchObject({
+    expect(laborProgress(entries, at('11:00'), testParameters)).toMatchObject({
       kind: 'on-time',
       dilation: 6,
       minutes: 0,
@@ -93,15 +97,18 @@ describe('HU-23 · progreso de la fase activa', () => {
   });
 
   it('2,5 h a 8 cm y sin aplicación fuera de 5–9 cm', () => {
-    const late = laborProgress([take('08:00', { dilatacion: 8 })], at('10:31'));
+    const late = laborProgress([take('08:00', { dilatacion: 8 })], at('10:31'), testParameters);
     expect(progressMessage(late)).toBe(
       '8 cm por más de 2,5 h: considere titular oxitocina o amniotomía.',
     );
-    expect(laborProgress([take('08:00', { dilatacion: 4 })], at('20:00'))).toEqual({
+    expect(laborProgress([take('08:00', { dilatacion: 4 })], at('20:00'), testParameters)).toEqual({
       kind: 'not-applicable',
       dilation: 4,
     });
-    expect(laborProgress([], at('20:00'))).toEqual({ kind: 'not-applicable', dilation: null });
+    expect(laborProgress([], at('20:00'), testParameters)).toEqual({
+      kind: 'not-applicable',
+      dilation: null,
+    });
   });
 });
 
@@ -111,8 +118,12 @@ describe('HU-24 · detención de la fase activa', () => {
 
   it('CA-HU-24-01: 6 cm, rotas y 4 h con dinámica adecuada', () => {
     const facts = [fact('dinamica_adecuada', { adecuada: true })];
-    expect(arrestOfActivePhase([ruptured('08:00')], facts, at('11:59'))).toEqual({ kind: 'no' });
-    expect(arrestOfActivePhase([ruptured('08:00')], facts, at('12:00'))).toEqual({
+    expect(
+      arrestOfActivePhase([ruptured('08:00')], facts, at('11:59'), undefined, testParameters),
+    ).toEqual({ kind: 'no' });
+    expect(
+      arrestOfActivePhase([ruptured('08:00')], facts, at('12:00'), undefined, testParameters),
+    ).toEqual({
       kind: 'yes',
       branch: 'dinamica',
       minutes: 240,
@@ -121,21 +132,29 @@ describe('HU-24 · detención de la fase activa', () => {
 
   it('CA-HU-24-02: con oxitocina, más de 6 h es detención y 6 h exactas queda pendiente', () => {
     const entries = [ruptured('08:00', { infusion_uterotonica_activa: true })];
-    expect(arrestOfActivePhase(entries, [], at('14:00'))).toEqual({
+    expect(arrestOfActivePhase(entries, [], at('14:00'), undefined, testParameters)).toEqual({
       kind: 'pending',
       reason: 'oxitocina-6h-exactas',
     });
-    expect(arrestOfActivePhase(entries, [], at('14:01'))).toEqual({
+    expect(arrestOfActivePhase(entries, [], at('14:01'), undefined, testParameters)).toEqual({
       kind: 'yes',
       branch: 'oxitocina',
       minutes: 361,
     });
-    expect(arrestOfActivePhase(entries, [], at('13:59'))).toEqual({ kind: 'no' });
+    expect(arrestOfActivePhase(entries, [], at('13:59'), undefined, testParameters)).toEqual({
+      kind: 'no',
+    });
   });
 
   it('CA-HU-24-03: 5 cm sin cambio por 5 h no es detención', () => {
     expect(
-      arrestOfActivePhase([take('08:00', { dilatacion: 5, membranas: 'Rotas' })], [], at('13:00')),
+      arrestOfActivePhase(
+        [take('08:00', { dilatacion: 5, membranas: 'Rotas' })],
+        [],
+        at('13:00'),
+        undefined,
+        testParameters,
+      ),
     ).toEqual({ kind: 'no' });
   });
 
@@ -145,25 +164,51 @@ describe('HU-24 · detención de la fase activa', () => {
         [take('08:00', { dilatacion: 7, membranas: 'Íntegras' })],
         [],
         at('20:00'),
+        undefined,
+        testParameters,
       ),
     ).toEqual({ kind: 'no' });
-    expect(arrestOfActivePhase([take('08:00', { dilatacion: 7 })], [], at('20:00'))).toEqual({
+    expect(
+      arrestOfActivePhase(
+        [take('08:00', { dilatacion: 7 })],
+        [],
+        at('20:00'),
+        undefined,
+        testParameters,
+      ),
+    ).toEqual({
       kind: 'insufficient-data',
     });
     expect(
-      arrestOfActivePhase([take('08:00', { dilatacion: 7 })], [], at('20:00'), 'Rotas'),
+      arrestOfActivePhase(
+        [take('08:00', { dilatacion: 7 })],
+        [],
+        at('20:00'),
+        'Rotas',
+        testParameters,
+      ),
     ).toEqual({ kind: 'insufficient-data' });
     expect(
       arrestOfActivePhase(
         [ruptured('08:00')],
         [fact('dinamica_adecuada', { adecuada: false })],
         at('20:00'),
+        undefined,
+        testParameters,
       ),
     ).toEqual({ kind: 'no' });
     expect(
-      arrestOfActivePhase([take('08:00', { dilatacion: 10, membranas: 'Rotas' })], [], at('20:00')),
+      arrestOfActivePhase(
+        [take('08:00', { dilatacion: 10, membranas: 'Rotas' })],
+        [],
+        at('20:00'),
+        undefined,
+        testParameters,
+      ),
     ).toEqual({ kind: 'no' });
-    expect(arrestOfActivePhase([], [], at('20:00'))).toEqual({ kind: 'no' });
+    expect(arrestOfActivePhase([], [], at('20:00'), undefined, testParameters)).toEqual({
+      kind: 'no',
+    });
   });
 });
 
@@ -175,19 +220,19 @@ describe('HU-25 · expulsivo y nacimiento', () => {
   ];
 
   it('CA-HU-25-01 y 02: nulípara excede a las 13:01; multípara a las 12:01', () => {
-    expect(expulsiveStatus(tenAt10, [], { partos: 0 }, at('13:00'))).toMatchObject({
+    expect(expulsiveStatus(tenAt10, [], { partos: 0 }, at('13:00'), testParameters)).toMatchObject({
       kind: 'on-time',
       limitMinutes: 180,
     });
-    expect(expulsiveStatus(tenAt10, [], { partos: 0 }, at('13:01'))).toMatchObject({
+    expect(expulsiveStatus(tenAt10, [], { partos: 0 }, at('13:01'), testParameters)).toMatchObject({
       kind: 'exceeded',
       parity: 'Nulípara',
     });
-    expect(expulsiveStatus(tenAt10, [], { partos: 2 }, at('12:00'))).toMatchObject({
+    expect(expulsiveStatus(tenAt10, [], { partos: 2 }, at('12:00'), testParameters)).toMatchObject({
       kind: 'on-time',
       limitMinutes: 120,
     });
-    expect(expulsiveStatus(tenAt10, [], { partos: 2 }, at('12:01'))).toMatchObject({
+    expect(expulsiveStatus(tenAt10, [], { partos: 2 }, at('12:01'), testParameters)).toMatchObject({
       kind: 'exceeded',
       parity: 'Multípara',
     });
@@ -197,8 +242,10 @@ describe('HU-25 · expulsivo y nacimiento', () => {
     expect(proposedExpulsiveStart(tenAt10)).toBe(at('10:00'));
     const facts = [fact('inicio_expulsivo', { hora: at('10:15') })];
     expect(expulsiveStart(tenAt10, facts)).toBe(at('10:15'));
-    expect(expulsiveStatus([], [], { partos: 0 }, at('13:00'))).toEqual({ kind: 'no-start' });
-    expect(expulsiveStatus(tenAt10, [], {}, at('10:30'))).toEqual({
+    expect(expulsiveStatus([], [], { partos: 0 }, at('13:00'), testParameters)).toEqual({
+      kind: 'no-start',
+    });
+    expect(expulsiveStatus(tenAt10, [], {}, at('10:30'), testParameters)).toEqual({
       kind: 'no-parity',
       startAt: at('10:00'),
       minutes: 30,
@@ -259,10 +306,10 @@ describe('HU-26 y HU-27 · monitoría y reanimación', () => {
   });
 
   it('CA-HU-27-01: ventana de reevaluación 10:15 a 10:30', () => {
-    expect(reassessmentWindow(at('10:00'), at('10:14'))).toBe('before');
-    expect(reassessmentWindow(at('10:00'), at('10:15'))).toBe('open');
-    expect(reassessmentWindow(at('10:00'), at('10:30'))).toBe('open');
-    expect(reassessmentWindow(at('10:00'), at('10:31'))).toBe('overdue');
+    expect(reassessmentWindow(at('10:00'), at('10:14'), testParameters)).toBe('before');
+    expect(reassessmentWindow(at('10:00'), at('10:15'), testParameters)).toBe('open');
+    expect(reassessmentWindow(at('10:00'), at('10:30'), testParameters)).toBe('open');
+    expect(reassessmentWindow(at('10:00'), at('10:31'), testParameters)).toBe('overdue');
   });
 
   it('CA-HU-27-03 propuesta: dos TAS seguidas menores de 100 desde el inicio', () => {

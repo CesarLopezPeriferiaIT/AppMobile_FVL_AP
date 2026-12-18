@@ -147,7 +147,13 @@ export async function openVisitServices(
     return db;
   });
   const repository = createVisitRepository(database, syncBinding?.requiresSnapshot, name);
-  await settleParameters(repository, context.siteId, resources);
+  try {
+    await settleParameters(repository, context.siteId, resources);
+  } catch (error) {
+    // Sin parámetros clínicos válidos AP no abre: se libera la partición antes de informar.
+    await repository.close();
+    throw error;
+  }
   let active = true;
   const hasAccess = () => active && currentSubject() === owner;
   const requireAccess = () => {

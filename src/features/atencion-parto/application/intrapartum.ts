@@ -15,7 +15,7 @@ import {
   type ProtocolType,
 } from '../domain/protocol';
 import { isVisitLocked, type Capture, type ScreenId, type Visit } from '../domain/visit';
-import { BUNDLED_PARAMETERS, type ClinicalParameters } from '../domain/clinical-parameters';
+import type { ClinicalParameters } from '../domain/clinical-parameters';
 import { birthRecorded } from '../domain/expulsive';
 import {
   UTEROTONIC_OPTIONS,
@@ -149,7 +149,7 @@ export async function advanceIntrapartum(
   action: IntrapartumAction,
   id: () => string,
   now: () => string,
-  params: ClinicalParameters = BUNDLED_PARAMETERS,
+  params: ClinicalParameters,
 ): Promise<Visit> {
   if (isVisitLocked(visit)) throw new Error('INTRAPARTUM_NOT_AVAILABLE');
   const at = now();
