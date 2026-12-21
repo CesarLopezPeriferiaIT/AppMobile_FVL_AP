@@ -7,9 +7,16 @@
  * @version 1.0.0
  */
 
+import { existsSync } from 'node:fs';
+
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 import { brand } from './src/core/theme/brand.ts';
+
+// Firebase (App Distribution): google-services.json del proyecto fvl-ap para el paquete co.fvl.ap.
+// No se versiona; cada equipo o pipeline lo deja en la raíz de la app o indica su ruta en
+// GOOGLE_SERVICES_JSON. Si no existe, la app se construye igual, sin configuración de Firebase.
+const googleServicesFile = process.env.GOOGLE_SERVICES_JSON ?? './google-services.json';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -26,6 +33,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: brand.bundleId,
+    ...(existsSync(googleServicesFile) ? { googleServicesFile } : {}),
     adaptiveIcon: {
       backgroundColor: brand.androidIconBackground,
       foregroundImage: './assets/android-icon-foreground.png',

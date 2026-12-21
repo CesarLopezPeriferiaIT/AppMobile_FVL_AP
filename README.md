@@ -42,6 +42,34 @@ Mientras FVL define el perfil de firma y aprobación, configura explícitamente 
 
 Cuando FVL confirme el perfil, cambia la variable a `signed` en los cuatro ambientes y configura `EXPO_PUBLIC_AP_RESOURCE_TRUSTED_KEYS_JSON` con un mapa JSON de `keyId` a llave pública Ed25519 cruda de 32 bytes en hexadecimal. La app verificará la publicación firmada de U-03/U-05 y la compatibilidad exacta del motor. La llave pública corresponde al publicador institucional; la privada permanece fuera de la app y del repositorio. No copies llaves efímeras de los fixtures Docker.
 
+## Firebase App Distribution (Android)
+
+El APK de prueba se distribuye con Firebase App Distribution (proyecto `fvl-ap`, app Android `co.fvl.ap`).
+La app no usa el SDK de Firebase: solo se integra `google-services.json` en el build.
+
+- **Configuración:** copiar `google-services.json` (consola de Firebase → Configuración del proyecto →
+  app `co.fvl.ap`) en la raíz de la app, o indicar su ruta en `GOOGLE_SERVICES_JSON`. No se versiona
+  (`.gitignore`). `app.config.ts` lo toma si existe: `expo prebuild` lo copia a `android/app/` y aplica el
+  plugin `com.google.gms.google-services`. Sin el archivo la app se construye igual.
+- **Construir el APK:**
+
+  ```powershell
+  npx expo prebuild --platform android --clean
+  cd android; .\gradlew assembleRelease; cd ..
+  ```
+
+  Resultado: `android/app/build/outputs/apk/release/app-release.apk` (firmado hoy con la llave de depuración).
+- **Distribuir** (una vez: `npx firebase-tools login`):
+
+  ```powershell
+  npx firebase-tools appdistribution:distribute android/app/build/outputs/apk/release/app-release.apk `
+    --app 1:603444419777:android:8c76850263eb8b9d314840 --groups "<grupo-de-testers>" --release-notes "<cambios>"
+  ```
+
+  También se puede subir el APK desde la consola de Firebase → App Distribution.
+- **Seguridad:** la API key de `google-services.json` identifica el proyecto (no es una credencial), pero
+  conviene restringirla en Google Cloud a la app Android `co.fvl.ap` con la huella SHA-1 del certificado de firma.
+
 ## Verificar
 
 ```bash
