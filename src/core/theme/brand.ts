@@ -11,8 +11,9 @@ export const brand = {
   // Título de la pantalla inicial y del menú principal.
   title: 'Atención de Parto App',
   slug: 'fvl-app',
-  // PENDIENTE: lo define FVL. Cambiarlo después de publicar invalida instalaciones y llaves del keychain.
-  bundleId: 'co.fvl.app',
+  // Paquete de Android, bundle de iOS y esquema de enlaces (co.fvl.ap://). Definido el 2026-12-21.
+  // Cambiarlo después de publicar invalida instalaciones y llaves del keychain.
+  bundleId: 'co.fvl.ap',
   tagline: 'Tu cuenta, en un solo lugar y de forma segura.',
   // Nombre de MaterialCommunityIcons (@expo/vector-icons) que se muestra en la cabecera del login.
   headerIcon: 'heart-pulse',
