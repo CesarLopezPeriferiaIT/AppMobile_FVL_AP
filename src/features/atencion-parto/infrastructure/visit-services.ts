@@ -499,9 +499,13 @@ let offlineAccess: {
 } | null = null;
 
 // La misma regla en todos los ambientes: cada build trae la llave pública de su ambiente.
-// EXPO_PUBLIC_AP_DOCKER_PERMIT_HEX se mantiene como alias del ensayo local existente.
+// EXPO_PUBLIC_AP_DOCKER_PERMIT_HEX se mantiene como alias del ensayo local existente y solo vale con un
+// host http local: un .env.local olvidado no debe exigir ese permiso en un ambiente institucional.
 function offlinePermitKey() {
-  const legacyHex = process.env.EXPO_PUBLIC_AP_DOCKER_PERMIT_HEX || undefined;
+  const institutional = /^https:/i.test(process.env.EXPO_PUBLIC_API_HOST ?? '');
+  const legacyHex = institutional
+    ? undefined
+    : process.env.EXPO_PUBLIC_AP_DOCKER_PERMIT_HEX || undefined;
   return {
     keyId:
       process.env.EXPO_PUBLIC_AP_OFFLINE_SIGNING_KEY_ID ||

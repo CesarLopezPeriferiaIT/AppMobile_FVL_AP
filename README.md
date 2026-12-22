@@ -42,6 +42,17 @@ Mientras FVL define el perfil de firma y aprobación, configura explícitamente 
 
 Cuando FVL confirme el perfil, cambia la variable a `signed` en los cuatro ambientes y configura `EXPO_PUBLIC_AP_RESOURCE_TRUSTED_KEYS_JSON` con un mapa JSON de `keyId` a llave pública Ed25519 cruda de 32 bytes en hexadecimal. La app verificará la publicación firmada de U-03/U-05 y la compatibilidad exacta del motor. La llave pública corresponde al publicador institucional; la privada permanece fuera de la app y del repositorio. No copies llaves efímeras de los fixtures Docker.
 
+## Rutas de los servicios de AP
+
+`EXPO_PUBLIC_AP_ROUTES` indica cómo publica el gateway los servicios, siempre en el host de `EXPO_PUBLIC_API_HOST`:
+
+| Valor | Atenciones | Reglas Clínicas | Contenidos |
+| --- | --- | --- | --- |
+| `unified` (por defecto; Docker local) | `/backend/{env}/v1/ap/...` | `/backend/{env}/v1/ap/rule-sets/...` | `/backend/{env}/v1/ap/content-*` |
+| `per-service` (API Gateway de dev) | `/ap-atenciones/{env}/v1/...` | `/ap-reglas-clinicas/{env}/v1/rule-sets/...` | `/ap-contenidos/{env}/v1/content-*` |
+
+Login usa `/backend/{env}/v1` en los dos casos.
+
 ## Firebase App Distribution (Android)
 
 El APK de prueba se distribuye con Firebase App Distribution (proyecto `fvl-ap`, app Android `co.fvl.ap`).

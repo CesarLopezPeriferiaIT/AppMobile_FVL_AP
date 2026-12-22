@@ -167,6 +167,7 @@ export const createAuthServices = (deps: AuthServicesDeps): AuthServices => {
   });
   const httpClient = createAuthenticatedHttpClient({
     baseUrl,
+    resolveApRoute: deps.environment.resolveApRoute,
     getApiKey: installationKey.load,
     renewApiKey: installationKeys.renew,
     adapter: deps.httpAdapter,
