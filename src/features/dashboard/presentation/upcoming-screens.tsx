@@ -8,7 +8,8 @@
 
 import type { ReactElement, ReactNode } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/app-button';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, designTokens } from '../../../core/theme';
@@ -68,9 +69,6 @@ export const InformationScreen = (): ReactElement => {
           onPress={() => void logout()}
           loading={isSigningOut}
           disabled={isSigningOut}
-          textColor={colors.authAction}
-          style={styles.button}
-          contentStyle={styles.buttonContent}
           accessibilityRole="button"
           accessibilityLabel="Cerrar sesión"
         >
@@ -85,18 +83,18 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.authBackground,
-    paddingHorizontal: designTokens.space.lg,
+    paddingHorizontal: designTokens.space.screen,
     paddingBottom: designTokens.space.lg,
   },
   body: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: designTokens.space.xs,
   },
   title: {
     color: colors.authAction,
-    fontWeight: '700',
+    fontFamily: designTokens.typography.bodyBold,
     textAlign: 'center',
   },
   upcoming: {
@@ -104,13 +102,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   actions: {
-    gap: 12,
-  },
-  button: {
-    borderRadius: designTokens.radius.button,
-    borderColor: colors.authAction,
-  },
-  buttonContent: {
-    minHeight: 48,
+    gap: designTokens.space.sm,
   },
 });
