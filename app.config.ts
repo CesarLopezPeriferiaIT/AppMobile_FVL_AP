@@ -12,6 +12,7 @@ import { existsSync } from 'node:fs';
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 import { brand } from './src/core/theme/brand.ts';
+import { designTokens } from './src/core/theme/design-tokens.ts';
 
 // Firebase (App Distribution): google-services.json del proyecto fvl-ap para el paquete co.fvl.ap.
 // No se versiona; cada equipo o pipeline lo deja en la raíz de la app o indica su ruta en
@@ -45,7 +46,23 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     'expo-router',
     'expo-secure-store',
-    '@react-native-community/datetimepicker',
+    // Colores del calendario y el reloj de Android; el sistema los dibuja y solo se fijan al compilar.
+    [
+      '@react-native-community/datetimepicker',
+      {
+        android: {
+          datePicker: {
+            colorAccent: { light: designTokens.brand.secondary },
+            textColorPrimary: { light: designTokens.brand.text },
+            textColorPrimaryInverse: { light: designTokens.brand.primary },
+          },
+          timePicker: {
+            headerBackground: { light: designTokens.brand.primary },
+            numbersSelectorColor: { light: designTokens.brand.secondary },
+          },
+        },
+      },
+    ],
     // Cifra la base local (SQLCipher); sin esto la app se niega a abrirla en lugar de guardar en claro.
     ['expo-sqlite', { useSQLCipher: true }],
     [
