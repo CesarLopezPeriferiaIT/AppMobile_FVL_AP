@@ -10,10 +10,11 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { reloadAppAsync } from 'expo';
 import { useState, type ReactElement } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../shared/components/app-button';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { colors } from '../../core/theme';
+import { colors, designTokens } from '../../core/theme';
 
 export type AppErrorScreenProps = {
   // Plan B si el sistema no permite recargar: volver a montar la pantalla que falló.
@@ -57,7 +58,6 @@ export const AppErrorScreen = ({
         loading={isRestarting}
         disabled={isRestarting}
         accessibilityLabel="Reiniciar la app"
-        contentStyle={styles.buttonContent}
       >
         Reiniciar la app
       </Button>
@@ -69,14 +69,14 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     justifyContent: 'space-between',
-    padding: 24,
+    padding: designTokens.space.xl,
     backgroundColor: colors.background,
   },
   body: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 16,
+    gap: designTokens.space.md,
   },
   title: {
     color: colors.text,
@@ -85,8 +85,5 @@ const styles = StyleSheet.create({
   text: {
     color: colors.textSecondary,
     textAlign: 'center',
-  },
-  buttonContent: {
-    minHeight: 52,
   },
 });
