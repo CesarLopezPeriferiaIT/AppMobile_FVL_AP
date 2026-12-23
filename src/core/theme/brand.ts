@@ -20,8 +20,8 @@ export const brand = {
   // Etapa que acompaña la versión en el login ("Versión x.y.z (Beta)"); la versión sale de app.config.ts.
   releaseStage: 'Beta',
   // Colores nativos que se pintan antes de cargar JavaScript (ícono adaptativo de Android y splash).
-  androidIconBackground: '#EEF4F3',
-  splashBackground: '#EEF4F3',
+  androidIconBackground: '#F8F8F8',
+  splashBackground: '#F8F8F8',
   // PENDIENTE de confirmar con el diseño y FVL: tiempo mínimo visible de la pantalla inicial.
   splashMinDurationMs: 1500,
 } as const;

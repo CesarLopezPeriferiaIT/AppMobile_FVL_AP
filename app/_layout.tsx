@@ -48,10 +48,9 @@ export default function RootLayout(): ReactElement {
   useRuleRefreshOnLogin();
   const status = useAuthStore((state) => state.status);
   const [fontsLoaded, fontError] = useFonts({
-    'Aloevera-Regular': require('../assets/fonts/Aloevera-Regular.otf'),
-    'Aloevera-SemiBold': require('../assets/fonts/Aloevera-SemiBold.otf'),
-    'Gilroy-Regular': require('../assets/fonts/Gilroy-Regular.ttf'),
-    'Gilroy-Bold': require('../assets/fonts/Gilroy-Bold.ttf'),
+    'Roboto-Regular': require('../assets/fonts/Roboto-Regular.ttf'),
+    'Roboto-Medium': require('../assets/fonts/Roboto-Medium.ttf'),
+    'Roboto-Bold': require('../assets/fonts/Roboto-Bold.ttf'),
   });
 
   // Respaldo: si la primera ruta no es la pantalla inicial (por ejemplo, un deep link), el splash nativo
