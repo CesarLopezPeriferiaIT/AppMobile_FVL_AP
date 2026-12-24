@@ -6,7 +6,9 @@
  */
 import { useEffect, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
-import { Button, Text, TextInput } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/app-button';
+import { LabeledTextInput } from '../../../shared/components/labeled-text-input';
 import { colors, designTokens } from '../../../core/theme';
 import type { IntrapartumAction } from '../application/intrapartum';
 import type { VisitClosure } from '../application/visit-lifecycle';
@@ -114,23 +116,18 @@ function Choice<T extends string>({
   readonly testID: string;
 }) {
   return (
-    <View style={styles.group} accessibilityRole="radiogroup" accessibilityLabel={label}>
-      <Text>{label}</Text>
-      <View style={styles.row}>
-        {options.map((option) => (
-          <Button
-            key={option}
-            mode={value === option ? 'contained' : 'outlined'}
-            disabled={disabled}
-            accessibilityState={{ selected: value === option }}
-            testID={`${testID}-${option}`}
-            onPress={() => onChange(option)}
-          >
-            {option}
-          </Button>
-        ))}
-      </View>
-    </View>
+    <ClinicalCheckboxGroup label={label}>
+      {options.map((option) => (
+        <ClinicalCheckbox
+          key={option}
+          label={option}
+          checked={value === option}
+          disabled={disabled}
+          testID={`${testID}-${option}`}
+          onPress={() => onChange(option)}
+        />
+      ))}
+    </ClinicalCheckboxGroup>
   );
 }
 
@@ -180,7 +177,7 @@ export function PlacentaScreen({ visit, busy, now, run, params }: Props) {
 
   return (
     <View style={styles.card} testID="ap-placenta-screen">
-      <Text variant="titleMedium" accessibilityRole="header">
+      <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
         Alumbramiento y posparto inmediato
       </Text>
       <Text>Nacimiento: {time(birthAt)} · Fase: Posparto</Text>
@@ -220,7 +217,9 @@ export function PlacentaScreen({ visit, busy, now, run, params }: Props) {
       )}
       {placenta.uterotonic ? (
         <>
-          <Text variant="titleSmall">Controles posparto</Text>
+          <Text variant="titleSmall" style={styles.subtitle}>
+            Controles posparto
+          </Text>
           <Text testID="ap-postpartum-next">
             {schedule.completed || !schedule.nextAt
               ? 'Vigilancia inmediata completada'
@@ -261,9 +260,8 @@ export function PlacentaScreen({ visit, busy, now, run, params }: Props) {
               ['dolor', 'Dolor (0 a 10)'],
             ] as const
           ).map(([key, label]) => (
-            <TextInput
+            <LabeledTextInput
               key={key}
-              mode="outlined"
               label={label}
               keyboardType="number-pad"
               value={String(control[key] ?? '')}
@@ -384,7 +382,7 @@ export function ContraceptionScreen({ visit, busy, now, run, params }: Props) {
 
   return (
     <View style={styles.card} testID="ap-contraception-screen">
-      <Text variant="titleMedium" accessibilityRole="header">
+      <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
         Anticoncepción postevento
       </Text>
       <Text testID="ap-contraception-times">
@@ -545,7 +543,7 @@ export function DischargeScreen({
 
   return (
     <View style={styles.card} testID="ap-transfer-preparation-screen">
-      <Text variant="headlineSmall" accessibilityRole="header">
+      <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
         {referral ? 'Preparación de remisión' : 'Egreso'}
       </Text>
       <Choice
@@ -558,8 +556,7 @@ export function DischargeScreen({
       />
       {referral ? (
         <>
-          <TextInput
-            mode="outlined"
+          <LabeledTextInput
             label="Destino y motivo de la remisión"
             value={destination}
             maxLength={200}
@@ -604,7 +601,9 @@ export function DischargeScreen({
         </Text>
       ) : null}
       <View style={styles.group} testID="ap-discharge-summary">
-        <Text variant="titleSmall">Resumen</Text>
+        <Text variant="titleSmall" style={styles.subtitle}>
+          Resumen
+        </Text>
         <Text style={styles.small}>Avisos registrados: {visit.alerts?.length ?? 0}</Text>
         <Text style={styles.small}>
           Protocolos:{' '}
@@ -630,8 +629,6 @@ export function DischargeScreen({
           <View style={styles.row}>
             <Button
               mode="contained"
-              buttonColor={colors.primary}
-              textColor={colors.surface}
               disabled={busy}
               testID="ap-confirm-close"
               onPress={() =>
@@ -654,8 +651,6 @@ export function DischargeScreen({
       ) : (
         <Button
           mode="contained"
-          buttonColor={colors.primary}
-          textColor={colors.surface}
           disabled={busy}
           testID="ap-confirm-transfer"
           onPress={requestClose}
@@ -734,7 +729,7 @@ export function PadrinoPanel({
 
   return (
     <View style={styles.card} testID="ap-padrino-panel">
-      <Text variant="titleMedium" accessibilityRole="header">
+      <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
         Hospital Padrino
       </Text>
       {directory === undefined ? (
@@ -751,8 +746,7 @@ export function PadrinoPanel({
           Contacto no disponible en este dispositivo.
         </Text>
       )}
-      <TextInput
-        mode="outlined"
+      <LabeledTextInput
         label="Motivo de la llamada"
         value={reason}
         maxLength={200}
@@ -770,8 +764,7 @@ export function PadrinoPanel({
       ) : null}
       <View style={styles.row}>
         <Button
-          mode="contained"
-          buttonColor={colors.critical}
+          variant="emergency"
           disabled={busy || !directory}
           testID="ap-padrino-call"
           onPress={() => directory && void call(directory)}
@@ -787,7 +780,15 @@ export function PadrinoPanel({
 }
 
 const styles = StyleSheet.create({
+  subtitle: { color: colors.primary, fontFamily: designTokens.typography.bodyBold },
+  title: {
+    color: colors.primary,
+    fontSize: designTokens.typography.headingMobile,
+    lineHeight: designTokens.typography.headingLine,
+  },
   card: {
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.border,
     gap: designTokens.space.sm,
     padding: designTokens.space.md,
     borderRadius: designTokens.radius.card,
@@ -795,9 +796,12 @@ const styles = StyleSheet.create({
   },
   group: { gap: designTokens.space.xs },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: designTokens.space.sm },
-  alert: { color: colors.critical, fontWeight: '700' },
-  bold: { fontWeight: '700' },
-  category: { fontWeight: '700' },
+  alert: { color: colors.critical, fontFamily: designTokens.typography.bodyBold },
+  bold: { fontFamily: designTokens.typography.bodyBold },
+  category: { fontFamily: designTokens.typography.bodyBold },
   pending: { color: colors.muted, fontStyle: 'italic' },
-  small: { fontSize: 13 },
+  small: {
+    fontSize: designTokens.typography.labelSize,
+    lineHeight: designTokens.typography.labelLine,
+  },
 });

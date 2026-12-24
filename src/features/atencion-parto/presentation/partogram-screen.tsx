@@ -6,7 +6,9 @@
  */
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Button, Text, TextInput } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/app-button';
+import { LabeledTextInput } from '../../../shared/components/labeled-text-input';
 import { colors, designTokens } from '../../../core/theme';
 import { SelectField } from '../../authentication/presentation/components/select-field';
 import type { LaborAction } from '../application/partogram';
@@ -125,7 +127,9 @@ export function PartogramScreen({ visit, busy, run, onDirty }: Props) {
 
   return (
     <View style={styles.card}>
-      <Text variant="titleMedium">Partograma</Text>
+      <Text variant="headlineSmall" style={styles.title}>
+        Partograma
+      </Text>
       <Text>
         Ingreso: {formatDateTimeForDisplay(String(visit.fields.fecha_ingreso ?? '')) ?? 'Sin dato'}
       </Text>
@@ -136,7 +140,9 @@ export function PartogramScreen({ visit, busy, run, onDirty }: Props) {
       <Text>Tomas registradas: {entries.length}</Text>
       {editing ? (
         <>
-          <Text variant="titleSmall">{editing === 'new' ? 'Nueva toma' : 'Rectificar toma'}</Text>
+          <Text variant="titleSmall" style={styles.subtitle}>
+            {editing === 'new' ? 'Nueva toma' : 'Rectificar toma'}
+          </Text>
           {error ? (
             <Text accessibilityLiveRegion="polite" style={{ color: colors.critical }}>
               {error}
@@ -152,9 +158,8 @@ export function PartogramScreen({ visit, busy, run, onDirty }: Props) {
             onChange={setAt}
           />
           {numeric.map(([key, label]) => (
-            <TextInput
+            <LabeledTextInput
               key={key}
-              mode="outlined"
               label={label}
               value={String(values[key] ?? '')}
               keyboardType="decimal-pad"
@@ -225,7 +230,15 @@ export function PartogramScreen({ visit, busy, run, onDirty }: Props) {
   );
 }
 const styles = StyleSheet.create({
+  subtitle: { color: colors.primary, fontFamily: designTokens.typography.bodyBold },
+  title: {
+    color: colors.primary,
+    fontSize: designTokens.typography.headingMobile,
+    lineHeight: designTokens.typography.headingLine,
+  },
   card: {
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.border,
     gap: designTokens.space.sm,
     padding: designTokens.space.md,
     backgroundColor: colors.surface,
@@ -233,7 +246,7 @@ const styles = StyleSheet.create({
   },
   entry: {
     paddingVertical: designTokens.space.sm,
-    borderTopWidth: 1,
+    borderTopWidth: designTokens.border.thin,
     borderTopColor: colors.border,
   },
 });

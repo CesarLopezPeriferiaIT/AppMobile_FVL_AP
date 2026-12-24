@@ -11,7 +11,8 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/app-button';
 import { colors, designTokens } from '../../../core/theme';
 import {
   formatDateOnlyForDisplay,
@@ -60,6 +61,8 @@ export function DateOnlyField({
         mode: 'date',
         display: 'calendar',
         maximumDate: new Date(),
+        positiveButton: { textColor: colors.success },
+        negativeButton: { textColor: colors.success },
         onChange: (event, selectedDate) => {
           if (event.type === 'set' && selectedDate) {
             if (includeTime) {
@@ -67,6 +70,8 @@ export function DateOnlyField({
                 value: selectedDate,
                 mode: 'time',
                 is24Hour: true,
+                positiveButton: { textColor: colors.success },
+                negativeButton: { textColor: colors.success },
                 onChange: (timeEvent, selectedTime) => {
                   if (timeEvent.type === 'set' && selectedTime) {
                     const combined = new Date(selectedDate);
@@ -103,7 +108,7 @@ export function DateOnlyField({
             (includeTime ? 'Seleccione fecha y hora' : 'Seleccione fecha · DD/MM/AAAA')}
         </Text>
         <MaterialCommunityIcons
-          name="calendar-month-outline"
+          name="calendar-blank-outline"
           size={22}
           color={colors.primary}
           importantForAccessibility="no"
@@ -142,8 +147,6 @@ export function DateOnlyField({
                 <Button onPress={() => setIosVisible(false)}>Cancelar</Button>
                 <Button
                   mode="contained"
-                  buttonColor={colors.primary}
-                  textColor={colors.surface}
                   onPress={() => {
                     commit(iosDraft);
                     setIosVisible(false);
@@ -163,20 +166,21 @@ export function DateOnlyField({
 const styles = StyleSheet.create({
   field: { gap: designTokens.space.xs },
   label: {
-    color: colors.text,
-    fontSize: designTokens.typography.labelSize,
-    fontWeight: '700',
+    color: colors.textSecondary,
+    fontSize: designTokens.typography.secondarySize,
+    lineHeight: designTokens.typography.secondaryLine,
+    fontFamily: designTokens.typography.bodyBold,
   },
   input: {
-    minHeight: designTokens.control.minHeight,
+    minHeight: designTokens.control.input,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: designTokens.space.sm,
-    paddingHorizontal: designTokens.space.md,
+    paddingHorizontal: designTokens.space.sm,
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderWidth: 1,
+    borderWidth: designTokens.border.thin,
     borderRadius: designTokens.radius.input,
   },
   value: {
@@ -186,27 +190,27 @@ const styles = StyleSheet.create({
   },
   placeholder: {
     flex: 1,
-    color: colors.muted,
+    color: colors.placeholder,
     fontSize: designTokens.typography.bodySize,
   },
-  disabled: { opacity: 0.55 },
+  disabled: { backgroundColor: colors.inputDisabled },
   help: {
     color: colors.muted,
     fontSize: designTokens.typography.secondarySize,
-    lineHeight: 18,
+    lineHeight: designTokens.typography.secondaryLine,
   },
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.38)',
+    backgroundColor: colors.scrim,
   },
   dialog: {
     padding: designTokens.space.lg,
     paddingBottom: designTokens.space.xl,
     gap: designTokens.space.md,
     backgroundColor: colors.surface,
-    borderTopLeftRadius: designTokens.radius.card,
-    borderTopRightRadius: designTokens.radius.card,
+    borderTopLeftRadius: designTokens.radius.sheet,
+    borderTopRightRadius: designTokens.radius.sheet,
   },
   dialogTitle: { color: colors.primary, textAlign: 'center' },
   actions: {

@@ -9,6 +9,7 @@ import {
 } from '../../../../src/features/atencion-parto/infrastructure/resource-verification';
 import {
   loadCurrentResources,
+  loadStoredRuleSet,
   loadModuleArtifact,
   loadModuleManifest,
   inspectResourceManifest,
@@ -194,6 +195,11 @@ describe('HU-34: parámetros publicados', () => {
     expect(result.parameters?.parsed.version).toBe('AP-param-1.1.0');
     expect(result.parameters?.source).toEqual(section);
     expect(result).not.toHaveProperty('parametersError');
+    // Sin red, el paquete guardado entrega los mismos parámetros.
+    await expect(loadStoredRuleSet('s', 'pending', keyJson, '1.0.0', deps)).resolves.toEqual({
+      ruleSetId: 'rules',
+      parameters: result.parameters,
+    });
     // Las reglas y los parámetros vienen del mismo paquete activo.
     expect(result.ruleSetVersion).toBe(payload.version);
   });

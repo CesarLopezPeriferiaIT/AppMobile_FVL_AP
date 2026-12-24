@@ -39,8 +39,8 @@ export const GradientHeader = ({
 
 const styles = StyleSheet.create({
   header: {
-    paddingHorizontal: designTokens.space.lg,
-    borderBottomLeftRadius: designTokens.radius.card,
-    borderBottomRightRadius: designTokens.radius.card,
+    paddingHorizontal: designTokens.space.screen,
+    borderBottomLeftRadius: designTokens.radius.sheet,
+    borderBottomRightRadius: designTokens.radius.sheet,
   },
 });

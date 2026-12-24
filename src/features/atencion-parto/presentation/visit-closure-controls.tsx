@@ -5,7 +5,8 @@
  * @version 1.0.0
  */
 import { StyleSheet, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/app-button';
 import { useState } from 'react';
 import { DateOnlyField } from './date-only-field';
 import { colors, designTokens } from '../../../core/theme';
@@ -33,12 +34,8 @@ export function VisitClosureControls({
       <Text style={styles.help}>Registre la fecha y hora para parto, cesárea o remisión.</Text>
       <Button
         mode="contained"
-        buttonColor={colors.primary}
-        textColor={colors.surface}
         disabled={busy || !at}
         testID="ap-close-vaginal-birth"
-        style={styles.button}
-        contentStyle={styles.buttonContent}
         onPress={() => {
           void onClose({ kind: 'vaginal-birth', at });
         }}
@@ -47,12 +44,8 @@ export function VisitClosureControls({
       </Button>
       <Button
         mode="contained"
-        buttonColor={colors.primary}
-        textColor={colors.surface}
         disabled={busy || !at}
         testID="ap-close-cesarean"
-        style={styles.button}
-        contentStyle={styles.buttonContent}
         onPress={() => {
           void onClose({ kind: 'cesarean', at });
         }}
@@ -61,12 +54,8 @@ export function VisitClosureControls({
       </Button>
       <Button
         mode="contained"
-        buttonColor={colors.primary}
-        textColor={colors.surface}
         disabled={busy || !at}
         testID="ap-close-referral"
-        style={styles.button}
-        contentStyle={styles.buttonContent}
         onPress={() => {
           void onClose({ kind: 'referral', at });
         }}
@@ -75,11 +64,8 @@ export function VisitClosureControls({
       </Button>
       <Button
         mode="outlined"
-        textColor={colors.primary}
         disabled={busy}
         testID="ap-close-unknown"
-        style={styles.button}
-        contentStyle={styles.buttonContent}
         onPress={() => {
           void onClose({ kind: 'unknown' });
         }}
@@ -92,7 +78,5 @@ export function VisitClosureControls({
 
 const styles = StyleSheet.create({
   container: { gap: designTokens.space.xs },
-  help: { color: colors.muted, fontSize: designTokens.typography.bodySize },
-  button: { borderRadius: designTokens.radius.button, borderColor: colors.border, margin: 0 },
-  buttonContent: { minHeight: designTokens.control.minHeight },
+  help: { color: colors.muted, fontSize: designTokens.typography.labelSize },
 });

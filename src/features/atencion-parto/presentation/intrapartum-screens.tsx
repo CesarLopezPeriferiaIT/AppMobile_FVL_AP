@@ -6,7 +6,8 @@
  */
 import { useEffect, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/app-button';
 import { colors, designTokens } from '../../../core/theme';
 import type { IntrapartumAction } from '../application/intrapartum';
 import {
@@ -156,7 +157,9 @@ export function ProtocolBanner({
           <Button
             key={protocol.id}
             mode="outlined"
+            buttonColor={colors.transparent}
             textColor={colors.surface}
+            style={styles.bannerButton}
             disabled={busy}
             testID={`ap-banner-open-${protocol.type}`}
             onPress={() => onOpen(protocol.type)}
@@ -202,7 +205,7 @@ export function ProgressPanel({ visit, busy, now, run }: Props) {
   const message = progressMessage(progress);
   return (
     <View style={styles.card} testID="ap-progress-panel">
-      <Text variant="titleMedium" accessibilityRole="header">
+      <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
         Progreso y detención
       </Text>
       {progress.kind === 'not-applicable' ? (
@@ -233,8 +236,7 @@ export function ProgressPanel({ visit, busy, now, run }: Props) {
           </Text>
           <Text>Tabla de distocias: consulte la tabla de distocias de presentación.</Text>
           <Button
-            mode="contained"
-            buttonColor={colors.critical}
+            variant="emergency"
             disabled={busy}
             testID="ap-arrest-referral"
             onPress={() => void run({ kind: 'referral', origin: 'detencion' })}
@@ -352,7 +354,7 @@ export function ExpulsiveScreen({ visit, busy, now, run }: Props) {
   }
   return (
     <View style={styles.card} testID="ap-expulsive-screen">
-      <Text variant="titleMedium" accessibilityRole="header">
+      <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
         Expulsivo y nacimiento
       </Text>
       {status.kind === 'no-start' ? (
@@ -402,20 +404,18 @@ export function ExpulsiveScreen({ visit, busy, now, run }: Props) {
         </>
       ) : (
         <>
-          <Text>¿Se logró el parto?</Text>
-          <View style={styles.row}>
+          <ClinicalCheckboxGroup label="¿Se logró el parto?">
             {[true, false].map((value) => (
-              <Button
+              <ClinicalCheckbox
                 key={String(value)}
-                mode={achieved === value ? 'contained' : 'outlined'}
+                label={value ? 'Sí' : 'No'}
+                checked={achieved === value}
                 disabled={busy}
                 testID={`ap-birth-${value ? 'yes' : 'no'}`}
                 onPress={() => setAchieved(value)}
-              >
-                {value ? 'Sí' : 'No'}
-              </Button>
+              />
             ))}
-          </View>
+          </ClinicalCheckboxGroup>
           {achieved ? (
             <DateOnlyField
               label="Fecha y hora del nacimiento"
@@ -486,7 +486,7 @@ export function MonitoringScreen({ visit, busy, now, run }: Props) {
   const hypotension = protocol ? persistentHypotension(entries, protocol.startedAt) : false;
   return (
     <View style={styles.card} testID="ap-monitoring-screen">
-      <Text variant="titleMedium" accessibilityRole="header">
+      <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
         Monitoría fetal y reanimación
       </Text>
       {category.kind === 'category' ? (
@@ -515,7 +515,9 @@ export function MonitoringScreen({ visit, busy, now, run }: Props) {
           {key}: {CATEGORY_CONDUCT[key]}
         </Text>
       ))}
-      <Text variant="titleSmall">Criterios (flujograma)</Text>
+      <Text variant="titleSmall" style={styles.subtitle}>
+        Criterios (flujograma)
+      </Text>
       {CRITERIA.map((line) => (
         <Text key={line} style={styles.small}>
           {line}
@@ -524,8 +526,7 @@ export function MonitoringScreen({ visit, busy, now, run }: Props) {
       <Pending>valoración profesional del trazado (V-15)</Pending>
       {!protocol ? (
         <Button
-          mode="contained"
-          buttonColor={colors.critical}
+          variant="emergency"
           disabled={busy}
           testID="ap-start-resuscitation"
           onPress={() => void run({ kind: 'start-protocol', type: 'reanimacion_fetal' })}
@@ -574,8 +575,7 @@ export function MonitoringScreen({ visit, busy, now, run }: Props) {
                 {MSG_28}
               </Text>
               <Button
-                mode="contained"
-                buttonColor={colors.critical}
+                variant="emergency"
                 disabled={busy}
                 testID="ap-immediate-birth"
                 onPress={() => void run({ kind: 'after-failure', decision: 'parto_inmediato' })}
@@ -583,8 +583,7 @@ export function MonitoringScreen({ visit, busy, now, run }: Props) {
                 Parto inmediato
               </Button>
               <Button
-                mode="contained"
-                buttonColor={colors.critical}
+                variant="emergency"
                 disabled={busy}
                 testID="ap-urgent-transfer"
                 onPress={() => void run({ kind: 'after-failure', decision: 'traslado' })}
@@ -640,7 +639,7 @@ export function ProlapseScreen({ visit, busy, now, run }: Props) {
   const protocol = activeProtocol(visit.protocols, 'prolapso');
   return (
     <View style={styles.card} testID="ap-prolapse-screen">
-      <Text variant="titleMedium" accessibilityRole="header">
+      <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
         Prolapso de cordón
       </Text>
       <Text style={styles.alert} testID="ap-no-retirar">
@@ -663,8 +662,7 @@ export function ProlapseScreen({ visit, busy, now, run }: Props) {
             since={protocol.startedAt}
           />
           <Button
-            mode="contained"
-            buttonColor={colors.critical}
+            variant="emergency"
             disabled={busy}
             testID="ap-prolapse-transfer"
             onPress={() => void run({ kind: 'referral', origin: 'prolapso' })}
@@ -677,8 +675,7 @@ export function ProlapseScreen({ visit, busy, now, run }: Props) {
           <Text>¿El tacto confirma el prolapso?</Text>
           <View style={styles.row}>
             <Button
-              mode="contained"
-              buttonColor={colors.critical}
+              variant="emergency"
               disabled={busy}
               testID="ap-prolapse-confirm"
               onPress={() => void run({ kind: 'prolapse', confirmed: true })}
@@ -701,21 +698,33 @@ export function ProlapseScreen({ visit, busy, now, run }: Props) {
 }
 
 const styles = StyleSheet.create({
+  subtitle: { color: colors.primary, fontFamily: designTokens.typography.bodyBold },
+  title: {
+    color: colors.primary,
+    fontSize: designTokens.typography.headingMobile,
+    lineHeight: designTokens.typography.headingLine,
+  },
   card: {
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.border,
     gap: designTokens.space.sm,
     padding: designTokens.space.md,
     borderRadius: designTokens.radius.card,
     backgroundColor: colors.surface,
   },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: designTokens.space.sm },
-  alert: { color: colors.critical, fontWeight: '700' },
+  alert: { color: colors.critical, fontFamily: designTokens.typography.bodyBold },
   pending: { color: colors.muted, fontStyle: 'italic' },
-  small: { fontSize: 13 },
+  small: {
+    fontSize: designTokens.typography.labelSize,
+    lineHeight: designTokens.typography.labelLine,
+  },
   banner: {
     gap: designTokens.space.sm,
     padding: designTokens.space.md,
     borderRadius: designTokens.radius.card,
     backgroundColor: colors.critical,
   },
-  bannerText: { color: colors.surface, fontWeight: '700' },
+  bannerButton: { borderColor: colors.surface },
+  bannerText: { color: colors.surface, fontFamily: designTokens.typography.bodyBold },
 });

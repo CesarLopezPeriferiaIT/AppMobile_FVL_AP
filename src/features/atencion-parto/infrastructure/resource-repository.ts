@@ -258,6 +258,40 @@ async function workingRuleSet(
   return working;
 }
 
+/** HU-34: parámetros clínicos del paquete; un error conserva los vigentes en la app. */
+function packageParameters(payload: Record<string, unknown>): {
+  readonly parameters: PublishedParameters | null;
+  readonly parametersError?: string;
+} {
+  try {
+    return { parameters: publishedParameters(payload.parametros) };
+  } catch (error) {
+    return {
+      parameters: null,
+      parametersError:
+        error instanceof Error ? error.message.split(':')[0]! : 'AP_PARAMETERS_INVALID',
+    };
+  }
+}
+
+/** Reglas guardadas en el equipo, sin red: para abrir AP con un permiso sin conexión. */
+export async function loadStoredRuleSet(
+  siteId: string,
+  trustPolicy: ResourceTrustPolicy,
+  trustedKeysJson: string | undefined,
+  appVersion: string,
+  deps: RulePackageDeps,
+) {
+  const rules = await workingRuleSet(
+    siteId,
+    trustedKeysFor(trustPolicy, trustedKeysJson),
+    deps,
+    appVersion,
+  );
+  if (!rules) throw new Error('AP_RULES_NOT_DOWNLOADED');
+  return { ruleSetId: rules.ruleSetId, parameters: packageParameters(rules.payload).parameters };
+}
+
 /**
  * Recursos para abrir AP. Las reglas salen de la versión activa local (se actualizan tras el login);
  * si el equipo aún no tiene ninguna, se descargan aquí de la BD y, si no se puede, AP queda bloqueada.
@@ -285,15 +319,6 @@ export async function loadCurrentResources(
   const rules =
     (await workingRuleSet(siteId, trustedKeys, deps, appVersion)) ??
     (await downloadRuleSet(http, siteId, trustPolicy, trustedKeysJson, appVersion, deps, now));
-  // HU-34: parámetros clínicos del paquete vigente; un error conserva los vigentes en la app.
-  let parameters: PublishedParameters | null = null;
-  let parametersError: string | null = null;
-  try {
-    parameters = publishedParameters(rules.payload.parametros);
-  } catch (error) {
-    parametersError =
-      error instanceof Error ? error.message.split(':')[0]! : 'AP_PARAMETERS_INVALID';
-  }
   const contents = await verifyContentBundle(
     contentsReference,
     siteId,
@@ -323,8 +348,7 @@ export async function loadCurrentResources(
   return {
     ruleSetId: rules.ruleSetId,
     ruleSetVersion: String(rules.payload.version),
-    parameters,
-    ...(parametersError ? { parametersError } : {}),
+    ...packageParameters(rules.payload),
     contentBundleId: contents.bundleId,
     contentVersion: contents.version,
     contentArtifactCount: contents.items.length,

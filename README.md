@@ -42,6 +42,58 @@ Mientras FVL define el perfil de firma y aprobación, configura explícitamente 
 
 Cuando FVL confirme el perfil, cambia la variable a `signed` en los cuatro ambientes y configura `EXPO_PUBLIC_AP_RESOURCE_TRUSTED_KEYS_JSON` con un mapa JSON de `keyId` a llave pública Ed25519 cruda de 32 bytes en hexadecimal. La app verificará la publicación firmada de U-03/U-05 y la compatibilidad exacta del motor. La llave pública corresponde al publicador institucional; la privada permanece fuera de la app y del repositorio. No copies llaves efímeras de los fixtures Docker.
 
+## Trabajo sin conexión
+
+Con internet, Atenciones entrega a la app un permiso firmado que dura hasta 24 horas. La app lo pide al iniciar sesión, lo renueva al volver la red o la app a primer plano (a lo sumo cada hora) y lo guarda en el almacenamiento seguro del equipo. Sin internet permite iniciar y continuar visitas mientras esté vigente, también después de cerrar la app.
+
+| Variable | Contenido |
+| --- | --- |
+| `EXPO_PUBLIC_AP_OFFLINE_SIGNING_KEY_ID` | Identificador de la llave; igual al de Atenciones. |
+| `EXPO_PUBLIC_AP_OFFLINE_PUBLIC_KEY_HEX` | Llave pública Ed25519 de 32 bytes en hexadecimal. |
+
+- Sin estas variables, o si Atenciones no entrega el permiso, AP funciona solo con conexión.
+- El permiso se borra al cerrar sesión o cuando el servidor niega el acceso. Queda sin efecto al vencer, al atrasar el reloj del equipo, con otra cuenta o en otra instalación.
+- La hora del equipo debe diferir menos de un minuto de la del servidor al recibirlo.
+
+## Rutas de los servicios de AP
+
+`EXPO_PUBLIC_AP_ROUTES` indica cómo publica el gateway los servicios, siempre en el host de `EXPO_PUBLIC_API_HOST`:
+
+| Valor | Atenciones | Reglas Clínicas | Contenidos |
+| --- | --- | --- | --- |
+| `unified` (por defecto; Docker local) | `/backend/{env}/v1/ap/...` | `/backend/{env}/v1/ap/rule-sets/...` | `/backend/{env}/v1/ap/content-*` |
+| `per-service` (API Gateway de dev) | `/ap-atenciones/{env}/v1/...` | `/ap-reglas-clinicas/{env}/v1/rule-sets/...` | `/ap-contenidos/{env}/v1/content-*` |
+
+Login usa `/backend/{env}/v1` en los dos casos.
+
+## Firebase App Distribution (Android)
+
+El APK de prueba se distribuye con Firebase App Distribution (proyecto `fvl-ap`, app Android `co.fvl.ap`).
+La app no usa el SDK de Firebase: solo se integra `google-services.json` en el build.
+
+- **Configuración:** copiar `google-services.json` (consola de Firebase → Configuración del proyecto →
+  app `co.fvl.ap`) en la raíz de la app, o indicar su ruta en `GOOGLE_SERVICES_JSON`. No se versiona
+  (`.gitignore`). `app.config.ts` lo toma si existe: `expo prebuild` lo copia a `android/app/` y aplica el
+  plugin `com.google.gms.google-services`. Sin el archivo la app se construye igual.
+- **Construir el APK:**
+
+  ```powershell
+  npx expo prebuild --platform android --clean
+  cd android; .\gradlew assembleRelease; cd ..
+  ```
+
+  Resultado: `android/app/build/outputs/apk/release/app-release.apk` (firmado hoy con la llave de depuración).
+- **Distribuir** (una vez: `npx firebase-tools login`):
+
+  ```powershell
+  npx firebase-tools appdistribution:distribute android/app/build/outputs/apk/release/app-release.apk `
+    --app 1:603444419777:android:8c76850263eb8b9d314840 --groups "<grupo-de-testers>" --release-notes "<cambios>"
+  ```
+
+  También se puede subir el APK desde la consola de Firebase → App Distribution.
+- **Seguridad:** la API key de `google-services.json` identifica el proyecto (no es una credencial), pero
+  conviene restringirla en Google Cloud a la app Android `co.fvl.ap` con la huella SHA-1 del certificado de firma.
+
 ## Verificar
 
 ```bash

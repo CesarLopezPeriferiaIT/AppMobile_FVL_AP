@@ -8,7 +8,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Stack, Tabs } from 'expo-router';
 import type { ComponentProps, ReactElement } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { colors, designTokens } from '../../../core/theme';
 
@@ -17,31 +17,28 @@ type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 const TABS: readonly { readonly name: string; readonly title: string; readonly icon: IconName }[] =
   [
     { name: 'index', title: 'Inicio', icon: 'home-outline' },
-    { name: 'guia', title: 'Guía', icon: 'script-text-outline' },
+    { name: 'guia', title: 'Guía', icon: 'file-document-outline' },
     { name: 'informacion', title: 'Información', icon: 'information-outline' },
   ];
 
 const styles = StyleSheet.create({
   tabBar: {
-    backgroundColor: Platform.OS === 'android' ? colors.background : colors.surface,
-    borderTopLeftRadius: designTokens.radius.card,
-    borderTopRightRadius: designTokens.radius.card,
-    borderTopWidth: 0,
-    minHeight: 64,
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: designTokens.radius.inner,
+    borderTopRightRadius: designTokens.radius.inner,
+    borderTopWidth: designTokens.border.none,
+    height: designTokens.control.tabBar,
+    elevation: designTokens.elevation.bar,
   },
   tabLabel: {
-    fontSize: designTokens.typography.labelSize,
+    fontSize: designTokens.typography.tabSize,
     fontFamily: designTokens.typography.body,
   },
   iconSlot: {
-    minWidth: 48,
-    minHeight: 30,
+    minWidth: designTokens.control.minHeight,
+    minHeight: designTokens.control.tabIcon,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 22,
-  },
-  iconSlotSelected: {
-    backgroundColor: colors.selectedSurface,
   },
 });
 
@@ -52,10 +49,10 @@ export const DashboardTabs = (): ReactElement => (
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.muted,
+        tabBarInactiveTintColor: colors.text,
         tabBarStyle: styles.tabBar,
         tabBarLabelStyle: styles.tabLabel,
-        tabBarItemStyle: { minHeight: 48 },
+        tabBarItemStyle: { minHeight: designTokens.control.minHeight },
       }}
     >
       {TABS.map((tab) => (
@@ -66,16 +63,11 @@ export const DashboardTabs = (): ReactElement => (
             title: tab.title,
             tabBarAccessibilityLabel: tab.title,
             tabBarIcon: ({ focused, size }) => (
-              <View
-                style={[
-                  styles.iconSlot,
-                  focused && Platform.OS === 'android' && styles.iconSlotSelected,
-                ]}
-              >
+              <View style={styles.iconSlot}>
                 <MaterialCommunityIcons
                   name={tab.icon}
                   size={size}
-                  color={focused ? colors.primary : colors.muted}
+                  color={focused ? colors.primary : colors.text}
                 />
               </View>
             ),

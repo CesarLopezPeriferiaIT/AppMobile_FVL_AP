@@ -1,3 +1,4 @@
+import { createSerialQueue } from '../../../../src/core/storage/serial-queue';
 import { prepareOfflineModules } from '../../../../src/features/atencion-parto/application/sync-offline-modules';
 import { usableModuleBundle } from '../../../../src/features/atencion-parto/domain/offline-module';
 import { DatabaseSync } from 'node:sqlite';
@@ -50,7 +51,9 @@ const setup = (path = ':memory:', initialize = true) => {
   const sqlite = new DatabaseSync(path);
   sqlite.exec('PRAGMA foreign_keys=ON');
   if (initialize) {
-    for (const sql of visitMigrations[0]!.statements) sqlite.exec(sql);
+    // La versión 5 crea las tablas de envío que la app siempre tiene al abrir la base.
+    for (const index of [0, 4])
+      for (const sql of visitMigrations[index]!.statements) sqlite.exec(sql);
   }
   const run = jest.fn(async (sql: string, params: readonly SqlValue[] = []) => ({
     changes: Number(sqlite.prepare(sql).run(...params).changes),
@@ -83,8 +86,9 @@ const setup = (path = ':memory:', initialize = true) => {
 
 it('serializes transactions issued by concurrent screens of the same SQLite partition', async () => {
   const { database, repository } = setup();
-  const first = createVisitRepository({ ...database }, false, 'shared-test-partition');
-  const second = createVisitRepository({ ...database }, false, 'shared-test-partition');
+  const queue = createSerialQueue();
+  const first = createVisitRepository({ ...database }, false, queue);
+  const second = createVisitRepository({ ...database }, false, queue);
   try {
     const evaluator = { ruleSetId: 'rules', evaluate: () => evaluation };
     await Promise.all([
@@ -686,14 +690,13 @@ it('preserves the prepared body and stops automatic resends when a version confl
       isConflicted: async (id) =>
         (await repository.delivery()).some((row) => row.visitId === id && row.state === 'conflict'),
     });
-    await expect(submit()).rejects.toThrow('Conflict');
     await expect(submit()).rejects.toThrow('AP_SYNC_CONFLICT');
+    // Queda retenida: el siguiente envío no la repite ni falla por ella.
+    await expect(submit()).resolves.toBeUndefined();
     expect(protectOperation).toHaveBeenCalledTimes(1);
     expect(await repository.delivery()).toMatchObject([{ state: 'conflict', remaining: 1 }]);
-    expect(await repository.nextOperation()).toMatchObject({
-      opId: 'conflict-op',
-      payload: { fields: { eg_semanas: 38 } },
-    });
+    expect(await repository.nextOperation()).toBeNull();
+    expect(await repository.get('visit')).toMatchObject({ fields: { eg_semanas: 38 } });
   } finally {
     await repository.close();
   }

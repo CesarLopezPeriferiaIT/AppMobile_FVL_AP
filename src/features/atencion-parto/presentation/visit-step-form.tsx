@@ -6,7 +6,9 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Button, Text, TextInput } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/app-button';
+import { AppTextInput } from '../../../shared/components/app-text-input';
 import { colors, designTokens } from '../../../core/theme';
 import { getAuthServices } from '../../authentication/infrastructure/auth-services';
 import { SelectField } from '../../authentication/presentation/components/select-field';
@@ -214,6 +216,7 @@ export function VisitStepForm({
             ) : screen === 'P-02' && name === 'municipio' ? (
               <>
                 <SelectField
+                  smallLabel
                   label={displayLabel}
                   value={municipalityValue}
                   options={municipalityChoices}
@@ -240,6 +243,7 @@ export function VisitStepForm({
             ) : field.tipo === 'lista' ? (
               <>
                 <SelectField
+                  smallLabel
                   testID={`ap-${name}-select`}
                   label={displayLabel}
                   value={typeof values[name] === 'string' ? values[name] : null}
@@ -280,9 +284,8 @@ export function VisitStepForm({
               </ClinicalCheckboxGroup>
             ) : (
               <>
-                <TextInput
-                  mode="outlined"
-                  label={displayLabel}
+                <Text style={styles.inputLabel}>{displayLabel}</Text>
+                <AppTextInput
                   disabled={controlsDisabled}
                   testID={`ap-${name}-input`}
                   placeholder={
@@ -301,11 +304,6 @@ export function VisitStepForm({
                         ? 'decimal-pad'
                         : 'default'
                   }
-                  outlineColor={colors.border}
-                  activeOutlineColor={colors.primary}
-                  outlineStyle={styles.inputOutline}
-                  textColor={colors.text}
-                  style={styles.input}
                   onChangeText={(text) => setField(name, text === '' ? null : text)}
                 />
                 {numeric ? <Text style={styles.help}>{clinicalNumberHint(field)}</Text> : null}
@@ -322,13 +320,9 @@ export function VisitStepForm({
       {!readOnly ? (
         <Button
           mode="contained"
-          buttonColor={colors.primary}
-          textColor={colors.surface}
           loading={busy}
           disabled={controlsDisabled}
           testID="ap-save-step"
-          style={styles.primaryButton}
-          contentStyle={styles.controlContent}
           onPress={save}
         >
           Guardar y continuar
@@ -336,13 +330,7 @@ export function VisitStepForm({
       ) : null}
       {screen === 'P-01' && !readOnly ? (
         <View style={styles.hintCard}>
-          <Button
-            mode="outlined"
-            disabled={true}
-            testID="ap-emergency-entry"
-            style={styles.optionButton}
-            contentStyle={styles.controlContent}
-          >
+          <Button variant="emergency" disabled={true} testID="ap-emergency-entry">
             Emergencia
           </Button>
           <Text style={styles.help}>
@@ -361,40 +349,47 @@ const styles = StyleSheet.create({
     padding: designTokens.space.md,
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderWidth: 1,
+    borderWidth: designTokens.border.thin,
     borderRadius: designTokens.radius.card,
   },
   title: {
     color: colors.primary,
     fontSize: designTokens.typography.headingMobile,
-    lineHeight: 34,
+    lineHeight: designTokens.typography.headingLine,
   },
   note: {
-    padding: designTokens.space.sm,
-    borderRadius: 13,
+    padding: designTokens.space.lg,
+    borderRadius: designTokens.radius.card,
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.infoBorder,
     backgroundColor: colors.infoBackground,
     color: colors.info,
+    fontSize: designTokens.typography.labelSize,
+    lineHeight: designTokens.typography.noticeLine,
   },
   field: { gap: designTokens.space.xs },
-  help: { color: colors.muted, fontSize: designTokens.typography.secondarySize, lineHeight: 18 },
-  fieldError: { color: colors.critical },
-  optionButton: {
-    borderRadius: designTokens.radius.button,
-    borderColor: colors.border,
-    margin: 0,
+  help: {
+    color: colors.muted,
+    fontSize: designTokens.typography.secondarySize,
+    lineHeight: designTokens.typography.secondaryLine,
   },
-  primaryButton: { borderRadius: designTokens.radius.button, marginTop: designTokens.space.xs },
-  controlContent: { minHeight: designTokens.control.minHeight },
-  input: {
-    minHeight: designTokens.control.minHeight,
-    fontSize: designTokens.typography.bodySize,
-    backgroundColor: colors.surface,
+  fieldError: {
+    color: colors.critical,
+    fontSize: designTokens.typography.secondarySize,
+    lineHeight: designTokens.typography.secondaryLine,
   },
-  inputOutline: { borderRadius: designTokens.radius.input },
+  inputLabel: {
+    color: colors.textSecondary,
+    fontFamily: designTokens.typography.bodyBold,
+    fontSize: designTokens.typography.secondarySize,
+    lineHeight: designTokens.typography.secondaryLine,
+  },
   hintCard: {
     gap: designTokens.space.xs,
-    padding: designTokens.space.sm,
+    padding: designTokens.space.md,
     borderRadius: designTokens.radius.card,
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.border,
     backgroundColor: colors.background,
   },
 });

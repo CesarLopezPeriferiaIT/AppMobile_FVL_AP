@@ -12,7 +12,7 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
 import { errorMessage } from '../../../../core/errors/error-catalog';
-import { colors } from '../../../../core/theme';
+import { colors, designTokens } from '../../../../core/theme';
 import { GradientHeader } from '../../../../shared/components/gradient-header';
 import { Notice } from '../../../../shared/components/notice';
 import { useAuthStore } from '../auth-store';
@@ -47,23 +47,22 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   header: {
-    paddingBottom: 32,
-    gap: 8,
+    paddingBottom: designTokens.space.xxl,
+    gap: designTokens.space.xs,
   },
   title: {
     color: colors.onPrimary,
-    fontWeight: '700',
+    fontFamily: designTokens.typography.bodyBold,
   },
   body: {
-    padding: 24,
-    gap: 16,
+    padding: designTokens.space.xl,
+    gap: designTokens.space.md,
   },
   text: {
     color: colors.text,
   },
   variable: {
     color: colors.text,
-    fontFamily: 'monospace',
-    fontWeight: '700',
+    fontFamily: designTokens.typography.bodyBold,
   },
 });

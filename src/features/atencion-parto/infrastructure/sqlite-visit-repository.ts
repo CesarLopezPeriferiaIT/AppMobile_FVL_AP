@@ -7,27 +7,16 @@
 import type { ClinicalFact } from '../domain/clinical-fact';
 import type { PartogramEntry } from '../domain/partogram';
 import type { Protocol } from '../domain/protocol';
+import { createSerialQueue, type SerialQueue } from '../../../core/storage/serial-queue';
 import type { SqlDatabase } from '../../offline/infrastructure/sql-database';
 import type { VisitRepository } from '../application/ports';
 import type { Visit } from '../domain/visit';
-import type { VisitOperation, VisitReceipt, VisitDelivery } from '../domain/sync-contract';
-
-const partitionTasks = new Map<string | SqlDatabase, Promise<unknown>>();
-
-// Expo can reuse the same native connection for multiple mounted screens.
-export function runVisitDatabaseTask<T>(
-  partition: string | SqlDatabase,
-  work: () => Promise<T>,
-): Promise<T> {
-  const result = (partitionTasks.get(partition) ?? Promise.resolve()).then(work);
-  const settled = result
-    .catch(() => undefined)
-    .finally(() => {
-      if (partitionTasks.get(partition) === settled) partitionTasks.delete(partition);
-    });
-  partitionTasks.set(partition, settled);
-  return result;
-}
+import type {
+  VisitBlock,
+  VisitOperation,
+  VisitReceipt,
+  VisitDelivery,
+} from '../domain/sync-contract';
 
 /**
  * Imports a former site-scoped database into the account partition without
@@ -92,13 +81,18 @@ export async function importLegacyVisitPartition(
 
 const PARAMETER_COPY_PREFIX = 'parametros:';
 
+const BLOCKED_VISITS = `SELECT o.visit_id FROM ap_operation o JOIN ap_operation_problem p ON p.op_id = o.op_id
+  WHERE o.receipt IS NULL AND p.kind IN ('conflict', 'rejected')`;
+
+/** `serial` se comparte entre los repositorios de una misma base: expo-sqlite les da la misma conexión. */
 export function createVisitRepository(
   database: SqlDatabase,
   requiresSnapshot = false,
-  partition: string | SqlDatabase = database,
+  serial: SerialQueue = createSerialQueue(),
 ): VisitRepository & {
   delivery(): Promise<VisitDelivery[]>;
-  recordDeliveryProblem(opId: string, kind: 'failed' | 'conflict'): Promise<void>;
+  recordDeliveryProblem(opId: string, kind: 'failed' | VisitBlock): Promise<void>;
+  retryRejected(): Promise<void>;
   readModuleBundle(siteId: string): Promise<string | null>;
   replaceModuleBundle(siteId: string, body: string): Promise<void>;
   readParameterCopy(siteId: string): Promise<string | null>;
@@ -106,7 +100,6 @@ export function createVisitRepository(
   prepareRequest(opId: string, protect: () => Promise<string>): Promise<string>;
 } {
   // All reads and writes share the same queue to prevent interleaving transactions.
-  const serial = <T>(work: () => Promise<T>) => runVisitDatabaseTask(partition, work);
   const read = async (id: string): Promise<Visit | null> => {
     const row = await database.first<{ body: string }>('SELECT body FROM ap_visit WHERE id = ?', [
       id,
@@ -287,10 +280,12 @@ export function createVisitRepository(
           updated_at: string;
           remaining: number;
           has_conflict: number;
+          has_rejected: number;
           has_failed: number;
         }>(
           `SELECT o.visit_id, v.closed, v.updated_at, SUM(CASE WHEN o.receipt IS NULL THEN 1 ELSE 0 END) remaining,
           MAX(CASE WHEN o.receipt IS NULL AND p.kind = 'conflict' THEN 1 ELSE 0 END) has_conflict,
+          MAX(CASE WHEN o.receipt IS NULL AND p.kind = 'rejected' THEN 1 ELSE 0 END) has_rejected,
           MAX(CASE WHEN o.receipt IS NULL AND p.kind = 'failed' THEN 1 ELSE 0 END) has_failed
           FROM ap_operation o JOIN ap_visit v ON v.id = o.visit_id
           LEFT JOIN ap_operation_problem p ON p.op_id = o.op_id
@@ -303,11 +298,13 @@ export function createVisitRepository(
           remaining: row.remaining,
           state: row.has_conflict
             ? 'conflict'
-            : row.has_failed
-              ? 'failed'
-              : row.remaining
-                ? 'pending'
-                : 'sent',
+            : row.has_rejected
+              ? 'rejected'
+              : row.has_failed
+                ? 'failed'
+                : row.remaining
+                  ? 'pending'
+                  : 'sent',
         }));
       }),
     recordDeliveryProblem: (opId, kind) =>
@@ -317,6 +314,13 @@ export function createVisitRepository(
          SELECT op_id, ? FROM ap_operation WHERE op_id = ? AND receipt IS NULL
          ON CONFLICT(op_id) DO UPDATE SET kind = excluded.kind WHERE ap_operation_problem.kind <> 'conflict'`,
           [kind, opId],
+        );
+      }),
+    // El servidor puede haberse corregido: a pedido del profesional, lo rechazado vuelve a la cola.
+    retryRejected: () =>
+      serial(async () => {
+        await database.run(
+          "UPDATE ap_operation_problem SET kind = 'failed' WHERE kind = 'rejected'",
         );
       }),
     readModuleBundle: (siteId) =>
@@ -361,14 +365,16 @@ export function createVisitRepository(
         await database.transaction(async () => {
           // A legacy event cannot use the current visit as its historical snapshot.
           // Keep the whole affected visit pending without blocking independent visits.
+          // Una visita en conflicto o rechazada espera revisión completa, en orden, sin frenar a las demás.
           const row = await database.first<{ body: string; sent: number }>(
             requiresSnapshot
               ? `SELECT body, sent FROM ap_operation WHERE receipt IS NULL
                  AND visit_id NOT IN (
                    SELECT visit_id FROM ap_operation WHERE receipt IS NULL
                    AND protected_request IS NULL AND json_extract(body, '$.snapshot') IS NULL
-                 ) ORDER BY sequence LIMIT 1`
-              : 'SELECT body, sent FROM ap_operation WHERE receipt IS NULL ORDER BY sequence LIMIT 1',
+                 ) AND visit_id NOT IN (${BLOCKED_VISITS}) ORDER BY sequence LIMIT 1`
+              : `SELECT body, sent FROM ap_operation WHERE receipt IS NULL
+                 AND visit_id NOT IN (${BLOCKED_VISITS}) ORDER BY sequence LIMIT 1`,
           );
           if (!row) return;
           const pending = JSON.parse(row.body) as VisitOperation;

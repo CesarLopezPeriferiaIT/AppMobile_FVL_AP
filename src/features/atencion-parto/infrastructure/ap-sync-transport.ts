@@ -7,7 +7,12 @@
 import { isAxiosError, type AxiosInstance } from 'axios';
 import { isNonBlankString, isRecord } from '../../../core/network/api-envelope';
 import { createVisitSync } from '../application/sync-visits';
-import type { VisitOperation, VisitReceipt } from '../domain/sync-contract';
+import {
+  visitBlockedError,
+  type VisitBlock,
+  type VisitOperation,
+  type VisitReceipt,
+} from '../domain/sync-contract';
 import type { createVisitRepository } from './sqlite-visit-repository';
 
 // U-04 must map local capture payloads to the approved event DTOs and D-02 envelope.
@@ -32,7 +37,7 @@ export type VisitSyncBinding = {
 type ProtectedSyncDeps = VisitSyncBinding & {
   readonly repository: ReturnType<typeof createVisitRepository>;
   readonly authorized: () => boolean;
-  readonly onDeliveryProblem?: (opId: string, kind: 'failed' | 'conflict') => Promise<void>;
+  readonly onDeliveryProblem?: (opId: string, kind: 'failed' | VisitBlock) => Promise<void>;
   readonly isConflicted?: (visitId: string) => Promise<boolean>;
   readonly onAttempt?: (visitId: string | null) => void;
 };
@@ -42,6 +47,33 @@ const isServerVersion = (value: unknown): value is string =>
   typeof value === 'string' &&
   /^[1-9]\d{0,18}$/.test(value) &&
   (value.length < maxServerVersion.length || value <= maxServerVersion);
+
+// Respuestas de Atenciones sobre el contenido de la operación: repetir los mismos bytes da lo mismo.
+const REJECTION_CODES: readonly unknown[] = [
+  'INVALID_ENVELOPE',
+  'INVALID_PROTECTED_PAYLOAD',
+  'OPERATION_NOT_ADMITTED',
+  'RESOURCE_NOT_FOUND',
+];
+
+/**
+ * Distingue lo que retiene solo a esta visita de lo que impide enviar cualquiera. Un rechazo se reconoce
+ * por el código de Atenciones y no por el estado HTTP: un 403 o un 404 del gateway, un servicio caído o una
+ * sesión vencida no dicen nada de la visita y se reintentan.
+ */
+function blockOf(error: unknown): VisitBlock | null {
+  if (!isAxiosError(error) || !error.response) return null;
+  const { status } = error.response;
+  const data: unknown = error.response.data;
+  if (status === 409) return 'conflict';
+  return status >= 400 &&
+    status < 500 &&
+    isRecord(data) &&
+    data.error === true &&
+    REJECTION_CODES.includes(data.code)
+    ? 'rejected'
+    : null;
+}
 
 function readReceipt(body: unknown, operation: VisitOperation): VisitReceipt {
   if (!isRecord(body) || body.error !== false || body.code !== 'OK')
@@ -96,8 +128,9 @@ export function createProtectedVisitSync({
         return readReceipt(response.data, operation);
       } catch (error) {
         if (authorized() && onDeliveryProblem) {
-          const conflict = isAxiosError(error) && error.response?.status === 409;
-          await onDeliveryProblem(operation.opId, conflict ? 'conflict' : 'failed');
+          const block = blockOf(error);
+          await onDeliveryProblem(operation.opId, block ?? 'failed');
+          if (block) throw visitBlockedError(block, error);
         }
         throw error;
       } finally {

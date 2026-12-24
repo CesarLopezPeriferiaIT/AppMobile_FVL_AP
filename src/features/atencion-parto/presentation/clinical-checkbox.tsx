@@ -4,10 +4,14 @@
  * @author Jhon E. Perez Y.
  * @version 1.0.0
  */
-import type { ReactNode } from 'react';
+import { Children, createContext, useContext, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Checkbox, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { ChoiceOption } from '../../../shared/components/choice-option';
 import { colors, designTokens } from '../../../core/theme';
+
+const INLINE_CHOICES = 2;
+const InlineChoices = createContext(false);
 
 export function ClinicalCheckbox({
   label,
@@ -22,22 +26,20 @@ export function ClinicalCheckbox({
   readonly onPress: () => void;
   readonly testID?: string;
 }) {
+  const inline = useContext(InlineChoices);
   return (
-    <Checkbox.Item
+    <ChoiceOption
       label={label}
-      status={checked ? 'checked' : 'unchecked'}
+      selected={checked}
       disabled={disabled}
       testID={testID}
-      position="leading"
-      color={colors.primary}
-      uncheckedColor={colors.muted}
-      labelStyle={styles.label}
-      style={[styles.choice, checked && styles.selected]}
+      inline={inline}
       onPress={onPress}
     />
   );
 }
 
+/** Opciones de una pregunta: hasta dos van en la misma fila; más de dos, una debajo de otra. */
 export function ClinicalCheckboxGroup({
   label,
   children,
@@ -45,10 +47,13 @@ export function ClinicalCheckboxGroup({
   readonly label: string;
   readonly children: ReactNode;
 }) {
+  const inline = Children.count(children) <= INLINE_CHOICES;
   return (
     <View style={styles.group}>
       <Text style={styles.groupLabel}>{label}</Text>
-      <View style={styles.choices}>{children}</View>
+      <View style={[styles.choices, inline && styles.choicesInline]}>
+        <InlineChoices.Provider value={inline}>{children}</InlineChoices.Provider>
+      </View>
     </View>
   );
 }
@@ -58,21 +63,8 @@ const styles = StyleSheet.create({
   groupLabel: {
     color: colors.text,
     fontSize: designTokens.typography.labelSize,
-    fontWeight: '700',
+    fontFamily: designTokens.typography.bodyBold,
   },
-  choices: { gap: designTokens.space.xs, flexDirection: 'row', flexWrap: 'wrap' },
-  choice: {
-    minHeight: designTokens.control.minHeight,
-    minWidth: 100,
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: designTokens.radius.input,
-  },
-  selected: { backgroundColor: colors.accent, borderColor: colors.primary },
-  label: {
-    color: colors.text,
-    fontSize: designTokens.typography.bodySize,
-    textAlign: 'left',
-  },
+  choices: { gap: designTokens.space.xs },
+  choicesInline: { flexDirection: 'row', gap: designTokens.space.sm },
 });

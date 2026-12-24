@@ -324,6 +324,8 @@ afterEach(() => {
   delete process.env.EXPO_PUBLIC_AP_RESOURCE_TRUST_POLICY;
   delete process.env.EXPO_PUBLIC_AP_OFFLINE_SIGNING_KEY_ID;
   delete process.env.EXPO_PUBLIC_AP_OFFLINE_PUBLIC_KEY_HEX;
+  delete process.env.EXPO_PUBLIC_AP_DOCKER_PERMIT_HEX;
+  delete process.env.EXPO_PUBLIC_API_HOST;
 });
 
 it('reads the active copy without another download and invalidates it after explicit denial', async () => {
@@ -408,6 +410,36 @@ it('keeps observers and retries scoped and deduplicates concurrent manual sync',
   await service.close();
 });
 
+it('opens AP online without an offline permit, with or without the Docker key', async () => {
+  process.env.EXPO_PUBLIC_AP_DOCKER_PERMIT_HEX = '0'.repeat(64);
+  mockSession.mockResolvedValue({ kind: 'authorized', context });
+  const release = {
+    ruleSetId: 'rules',
+    ruleSetVersion: 'AP-base-1.5.0',
+    parameters: {
+      parsed: testParameters,
+      source: testRulePayload.parametros as Record<string, unknown>,
+    },
+    contentBundleId: 'test',
+    contentVersion: '1',
+    contentArtifactCount: 1,
+    validUntil: Date.now() + 60000,
+  };
+  jest.spyOn(publications, 'loadCurrentResources').mockResolvedValue(release);
+  process.env.EXPO_PUBLIC_API_HOST = 'http://localhost:4320';
+  const local = await getVisitServices();
+  expect(local.create().subject).toBe('user');
+  await local.close();
+  mockSession.mockResolvedValue({ kind: 'unavailable' });
+  await expect(getVisitServices()).rejects.toThrow('AP_OFFLINE_PERMIT_UNAVAILABLE');
+  process.env.EXPO_PUBLIC_API_HOST = 'https://api.example.com';
+  await expect(getVisitServices()).rejects.toThrow('AP_SESSION_UNAVAILABLE');
+  mockSession.mockResolvedValue({ kind: 'authorized', context });
+  const services = await getVisitServices();
+  expect(services.create().subject).toBe('user');
+  await services.close();
+});
+
 it('uses an active verified permit on network loss and rejects expiry and reauthentication', async () => {
   process.env.EXPO_PUBLIC_AP_OFFLINE_SIGNING_KEY_ID = 'test';
   process.env.EXPO_PUBLIC_AP_OFFLINE_PUBLIC_KEY_HEX = '0'.repeat(64);
@@ -438,7 +470,12 @@ it('uses an active verified permit on network loss and rejects expiry and reauth
     .spyOn(permits, 'verifyOfflinePermit')
     .mockResolvedValueOnce(null)
     .mockResolvedValue(() => valid);
-  await expect(getVisitServices()).rejects.toThrow('AP_OFFLINE_PERMIT_INVALID');
+  // Un permiso inválido no bloquea el trabajo con conexión, pero no habilita el trabajo sin ella.
+  const withoutPermit = await getVisitServices();
+  expect(withoutPermit.create().subject).toBe('user');
+  await withoutPermit.close();
+  mockSession.mockResolvedValueOnce({ kind: 'unavailable' });
+  await expect(getVisitServices()).rejects.toThrow('AP_OFFLINE_PERMIT_UNAVAILABLE');
   const online = await getVisitServices();
   expect(online.create().subject).toBe('user');
   await online.close();
@@ -452,7 +489,7 @@ it('uses an active verified permit on network loss and rejects expiry and reauth
   valid = false;
   expect(() => offline.create()).toThrow('AUTH_REQUIRED');
   await offline.close();
-  await expect(getVisitServices()).rejects.toThrow('AP_REAUTH_REQUIRED');
+  await expect(getVisitServices()).rejects.toThrow('AP_OFFLINE_PERMIT_UNAVAILABLE');
   for (const [kind, code] of [
     ['forbidden', 'AP_ACCESS_DENIED'],
     ['reauth-required', 'AP_REAUTH_REQUIRED'],
@@ -460,7 +497,7 @@ it('uses an active verified permit on network loss and rejects expiry and reauth
     mockSession.mockResolvedValueOnce({ kind });
     await expect(getVisitServices()).rejects.toThrow(code);
   }
-  await expect(getVisitServices()).rejects.toThrow('AP_REAUTH_REQUIRED');
+  await expect(getVisitServices()).rejects.toThrow('AP_OFFLINE_PERMIT_UNAVAILABLE');
 });
 
 it('accepts only the documented resource policies', () => {
