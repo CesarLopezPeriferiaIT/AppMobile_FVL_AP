@@ -9,6 +9,7 @@
 import { create, isAxiosError, type AxiosAdapter, type AxiosInstance } from 'axios';
 
 import { serverErrorCodeOf } from './api-envelope';
+import type { ApRouteResolver } from './ap-routes';
 import { defaultHttpLog, type HttpLog } from './http-log';
 
 declare module 'axios' {
@@ -28,6 +29,7 @@ const API_KEY_REJECTED_CODES: readonly string[] = [
 
 export type HttpClientDeps = {
   readonly baseUrl: string;
+  readonly resolveApRoute?: ApRouteResolver;
   readonly getApiKey: () => Promise<string | null>;
   readonly getAccessToken: () => Promise<string | null>;
   // Borra la llave y registra otra. Sin ella, un rechazo de la llave se propaga tal cual.
@@ -44,6 +46,7 @@ const isApiKeyRejected = (error: unknown): boolean => {
 
 export const createHttpClient = ({
   baseUrl,
+  resolveApRoute,
   getApiKey,
   getAccessToken,
   renewApiKey,
@@ -64,6 +67,12 @@ export const createHttpClient = ({
     }
     if (accessToken) {
       config.headers.set('Authorization', `Bearer ${accessToken}`);
+    }
+    // En un reintento la ruta ya viene resuelta: sin el prefijo /ap no se vuelve a cambiar.
+    const route = resolveApRoute?.(config.url ?? '');
+    if (route) {
+      config.baseURL = route.baseUrl;
+      config.url = route.path;
     }
     httpLog.started(config);
     return config;

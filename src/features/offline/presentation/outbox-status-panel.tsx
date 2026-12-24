@@ -9,6 +9,7 @@
 import type { ReactElement } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { designTokens } from '../../../core/theme';
 import { Notice } from '../../../shared/components/notice';
 import {
   failedChangesMessage,
@@ -38,6 +39,6 @@ export const OutboxStatusPanel = (): ReactElement | null => {
 
 const styles = StyleSheet.create({
   panel: {
-    gap: 8,
+    gap: designTokens.space.xs,
   },
 });

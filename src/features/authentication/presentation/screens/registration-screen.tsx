@@ -8,7 +8,7 @@
 import { Stack } from 'expo-router';
 import type { ReactElement } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { Button } from 'react-native-paper';
+import { Button } from '../../../../shared/components/app-button';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, designTokens } from '../../../../core/theme';
@@ -99,7 +99,6 @@ export const RegistrationScreen = (): ReactElement => {
               <Button
                 mode="text"
                 onPress={form.retryCatalogs}
-                textColor={colors.authAction}
                 accessibilityRole="button"
                 accessibilityLabel={AUTH_TEXTS.retry}
               >
@@ -132,11 +131,6 @@ export const RegistrationScreen = (): ReactElement => {
               onPress={form.submit}
               disabled={form.isSubmitting}
               loading={form.isSubmitting}
-              buttonColor={colors.authAction}
-              textColor={colors.authOnAction}
-              style={styles.button}
-              contentStyle={styles.buttonContent}
-              labelStyle={styles.buttonLabel}
               accessibilityRole="button"
               accessibilityLabel={AUTH_TEXTS.register}
               accessibilityState={{ disabled: form.isSubmitting, busy: form.isSubmitting }}
@@ -147,7 +141,6 @@ export const RegistrationScreen = (): ReactElement => {
               mode="text"
               onPress={form.returnToSignIn}
               disabled={isBusy}
-              textColor={colors.authAction}
               accessibilityRole="button"
               accessibilityLabel={AUTH_TEXTS.back}
             >
@@ -170,26 +163,15 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: designTokens.space.lg,
-    gap: 16,
+    paddingHorizontal: designTokens.space.screen,
+    gap: designTokens.space.md,
   },
   inlineGroup: {
-    gap: 4,
+    gap: designTokens.space.xxs,
   },
   actions: {
     marginTop: 'auto',
-    paddingTop: 24,
-    gap: 12,
-  },
-  button: {
-    borderRadius: designTokens.radius.button,
-  },
-  buttonContent: {
-    minHeight: 48,
-  },
-  buttonLabel: {
-    fontSize: designTokens.typography.bodySize,
-    fontWeight: '500',
-    letterSpacing: 0,
+    paddingTop: designTokens.space.xl,
+    gap: designTokens.space.sm,
   },
 });

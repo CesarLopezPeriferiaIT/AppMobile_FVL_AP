@@ -57,3 +57,7 @@ ANEXO-CODIGO.md
 
 # grafo de conocimiento generado por graphify
 graphify-out/
+
+# Firebase: configuración por proyecto, fuera del repositorio (ver app.config.ts y README).
+google-services.json
+GoogleService-Info.plist

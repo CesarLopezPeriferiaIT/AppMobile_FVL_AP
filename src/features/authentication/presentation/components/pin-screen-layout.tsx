@@ -67,13 +67,14 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     alignItems: 'center',
-    paddingHorizontal: designTokens.space.lg,
+    paddingHorizontal: designTokens.space.screen,
     gap: designTokens.space.lg,
   },
   title: {
     color: colors.authText,
     fontSize: designTokens.typography.headingMobile,
-    lineHeight: 34,
+    lineHeight: designTokens.typography.headingLine,
+    fontFamily: designTokens.typography.body,
     textAlign: 'center',
   },
   message: {

@@ -18,7 +18,8 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { Button, Checkbox, Text } from 'react-native-paper';
+import { Checkbox, Text } from 'react-native-paper';
+import { Button } from '../../../../shared/components/app-button';
 
 import { colors, designTokens } from '../../../../core/theme';
 import { Notice } from '../../../../shared/components/notice';
@@ -74,7 +75,6 @@ export const TermsSection = ({
       <Button
         mode="text"
         onPress={() => setOpen(true)}
-        textColor={colors.authAction}
         style={styles.link}
         compact
         accessibilityRole="button"
@@ -100,7 +100,7 @@ export const TermsSection = ({
             style={[styles.dialog, { height: windowHeight * DIALOG_HEIGHT_RATIO }]}
             accessibilityViewIsModal
           >
-            <Text variant="titleMedium" style={styles.title} accessibilityRole="header">
+            <Text variant="titleLarge" style={styles.title} accessibilityRole="header">
               {content.title}
             </Text>
             <View
@@ -140,10 +140,7 @@ export const TermsSection = ({
               <Button
                 mode="outlined"
                 onPress={close}
-                textColor={colors.authAction}
                 style={[styles.action, styles.exitAction]}
-                contentStyle={styles.actionContent}
-                labelStyle={styles.actionLabel}
                 accessibilityRole="button"
                 accessibilityLabel={AUTH_TEXTS.exitDialog}
               >
@@ -152,11 +149,7 @@ export const TermsSection = ({
               <Button
                 mode="contained"
                 onPress={accept}
-                buttonColor={colors.authAction}
-                textColor={colors.authOnAction}
                 style={styles.action}
-                contentStyle={styles.actionContent}
-                labelStyle={styles.actionLabel}
                 accessibilityRole="button"
                 accessibilityLabel={AUTH_TEXTS.continueDialog}
               >
@@ -172,10 +165,10 @@ export const TermsSection = ({
 
 const styles = StyleSheet.create({
   section: {
-    gap: 4,
+    gap: designTokens.space.xxs,
   },
   checkbox: {
-    paddingHorizontal: 0,
+    paddingHorizontal: designTokens.space.none,
   },
   checkboxLabel: {
     fontSize: designTokens.typography.labelSize,
@@ -188,7 +181,7 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: 'center',
-    paddingHorizontal: designTokens.space.lg,
+    paddingHorizontal: designTokens.space.screen,
   },
   overlay: {
     position: 'absolute',
@@ -196,14 +189,13 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: colors.shadow,
-    opacity: 0.5,
+    backgroundColor: colors.scrim,
   },
   dialog: {
     borderRadius: designTokens.radius.card,
     paddingTop: designTokens.space.xl,
     paddingBottom: designTokens.space.lg,
-    paddingHorizontal: designTokens.space.lg,
+    paddingHorizontal: designTokens.space.screen,
     gap: designTokens.space.md,
     backgroundColor: colors.surface,
   },
@@ -215,7 +207,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   textContent: {
-    paddingRight: 12,
+    paddingRight: designTokens.space.lg,
   },
   text: {
     color: colors.authText,
@@ -223,13 +215,13 @@ const styles = StyleSheet.create({
   thumb: {
     position: 'absolute',
     right: 0,
-    width: 3,
-    borderRadius: 2,
+    width: designTokens.control.scrollThumb,
+    borderRadius: designTokens.space.xxs,
     backgroundColor: colors.authAction,
   },
   actions: {
     flexDirection: 'row',
-    gap: 12,
+    gap: designTokens.space.xs,
   },
   action: {
     flex: 1,
@@ -238,13 +230,5 @@ const styles = StyleSheet.create({
   exitAction: {
     borderColor: colors.authAction,
     backgroundColor: colors.surface,
-  },
-  actionContent: {
-    minHeight: designTokens.control.minHeight,
-  },
-  actionLabel: {
-    fontSize: designTokens.typography.bodySize,
-    fontWeight: '700',
-    letterSpacing: 0,
   },
 });

@@ -5,14 +5,15 @@
  * @version 1.0.0
  */
 
-import type { ComponentProps, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Text, TextInput } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 
 import { colors, designTokens } from '../../../../core/theme';
+import { AppTextInput, type AppTextInputProps } from '../../../../shared/components/app-text-input';
 import { Notice } from '../../../../shared/components/notice';
 
-export type FormFieldProps = Omit<ComponentProps<typeof TextInput>, 'mode' | 'error'> & {
+export type FormFieldProps = Omit<AppTextInputProps, 'error'> & {
   readonly label: string;
   readonly error: string | null;
 };
@@ -22,17 +23,11 @@ export const FormField = ({ label, error, ...input }: FormFieldProps): ReactElem
     <Text variant="labelMedium" style={styles.label}>
       {label}
     </Text>
-    <TextInput
-      mode="outlined"
+    <AppTextInput
       placeholder={label}
       autoCapitalize="none"
       autoCorrect={false}
-      outlineColor={error ? colors.authError : colors.surface}
-      activeOutlineColor={error ? colors.authError : colors.authAction}
-      outlineStyle={styles.inputOutline}
-      textColor={colors.authText}
-      placeholderTextColor={colors.authPlaceholder}
-      style={styles.input}
+      error={Boolean(error)}
       accessibilityLabel={label}
       {...input}
     />
@@ -42,20 +37,11 @@ export const FormField = ({ label, error, ...input }: FormFieldProps): ReactElem
 
 const styles = StyleSheet.create({
   field: {
-    gap: 6,
+    gap: designTokens.space.tight,
   },
   label: {
     color: colors.authText,
     fontSize: designTokens.typography.labelSize,
-    fontWeight: '600',
-    letterSpacing: 0,
-  },
-  input: {
-    height: designTokens.control.minHeight,
-    fontSize: designTokens.typography.bodySize,
-    backgroundColor: colors.surface,
-  },
-  inputOutline: {
-    borderRadius: designTokens.radius.input,
+    fontFamily: designTokens.typography.bodyBold,
   },
 });

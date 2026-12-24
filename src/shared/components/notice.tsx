@@ -12,7 +12,7 @@ import type { ReactElement } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
-import { colors } from '../../core/theme';
+import { colors, designTokens } from '../../core/theme';
 
 export type NoticeProps = {
   readonly message: string;
@@ -52,23 +52,27 @@ const styles = StyleSheet.create({
   notice: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 12,
-    padding: 16,
-    borderRadius: 13,
+    gap: designTokens.space.sm,
+    padding: designTokens.space.md,
+    borderRadius: designTokens.radius.card,
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.criticalBorder,
     backgroundColor: colors.criticalBackground,
   },
   compactNotice: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
+    gap: designTokens.space.xs,
+    paddingHorizontal: designTokens.space.sm,
+    paddingVertical: designTokens.space.xs,
+    borderRadius: designTokens.radius.inner,
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.criticalBorder,
     backgroundColor: colors.criticalBackground,
   },
   text: {
     flex: 1,
-    color: colors.critical,
+    color: colors.criticalTitle,
   },
   inlineText: {
     color: colors.authError,

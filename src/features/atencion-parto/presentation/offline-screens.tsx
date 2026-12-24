@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/app-button';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, designTokens } from '../../../core/theme';
@@ -14,6 +15,7 @@ type Delivery = VisitDelivery & { readonly inProgress: boolean };
 
 export function deliveryLabel(row: Delivery) {
   if (row.state === 'conflict') return 'Conflicto';
+  if (row.state === 'rejected') return 'Rechazado';
   if (row.inProgress) return 'Enviando';
   if (row.state === 'failed') return 'Falló';
   if (row.state === 'sent') return 'Enviado';
@@ -55,7 +57,7 @@ function Frame({ title, children }: { title: string; children: React.ReactNode }
         },
       ]}
     >
-      <Text variant="headlineSmall" accessibilityRole="header">
+      <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
         {title}
       </Text>
       {children}
@@ -116,6 +118,12 @@ export function VisitDeliveryScreen() {
           {row.state === 'conflict' && (
             <Text>Hay cambios que requieren revisión. La atención permanece guardada.</Text>
           )}
+          {row.state === 'rejected' && (
+            <Text>
+              El servidor no admitió estos cambios. La atención permanece guardada. Reintente el
+              envío o contacte con soporte.
+            </Text>
+          )}
           {!row.inProgress && row.state === 'failed' && (
             <Text>El envío sigue pendiente. La atención permanece guardada.</Text>
           )}
@@ -136,6 +144,7 @@ export function VisitDeliveryScreen() {
           onPress={async () => {
             setBusy(true);
             try {
+              await service.retryRejected();
               await service.syncPending?.();
             } catch {
               setMessage('El envío sigue pendiente. La atención permanece guardada.');
@@ -279,15 +288,18 @@ export function OfflineModulesScreen() {
 const styles = StyleSheet.create({
   screen: {
     gap: designTokens.space.md,
-    paddingHorizontal: designTokens.space.lg,
+    paddingHorizontal: designTokens.space.screen,
     backgroundColor: colors.background,
     flexGrow: 1,
   },
+  title: { color: colors.primary },
   card: {
-    gap: designTokens.space.sm,
+    gap: designTokens.space.xs,
     padding: designTokens.space.md,
     backgroundColor: colors.surface,
     borderRadius: designTokens.radius.card,
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.border,
   },
-  image: { width: '100%', height: 220 },
+  image: { width: '100%', height: designTokens.control.moduleImage },
 });

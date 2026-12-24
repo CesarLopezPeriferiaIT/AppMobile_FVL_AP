@@ -56,26 +56,28 @@ export const PinUnlockScreen = (): ReactElement => {
 const styles = StyleSheet.create({
   wrongPin: {
     alignItems: 'center',
-    gap: 2,
+    gap: designTokens.space.hairline,
   },
   wrongPinTitle: {
-    color: colors.authPinError,
-    fontSize: designTokens.typography.bodySize,
+    color: colors.critical,
+    fontSize: designTokens.typography.sheetTitleSize,
+    lineHeight: designTokens.typography.sheetTitleLine,
     textAlign: 'center',
   },
   wrongPinDetail: {
-    color: colors.authPinError,
-    fontSize: designTokens.typography.secondarySize,
+    color: colors.critical,
+    fontSize: designTokens.typography.labelSize,
     textAlign: 'center',
   },
   link: {
     color: colors.authAction,
-    fontSize: designTokens.typography.labelSize,
+    fontSize: designTokens.typography.bodySize,
+    fontFamily: designTokens.typography.bodyMedium,
     textDecorationLine: 'underline',
   },
   linkButton: {
-    minHeight: 44,
-    paddingHorizontal: 8,
+    minHeight: designTokens.control.linkTouch,
+    paddingHorizontal: designTokens.space.xs,
     justifyContent: 'center',
   },
 });

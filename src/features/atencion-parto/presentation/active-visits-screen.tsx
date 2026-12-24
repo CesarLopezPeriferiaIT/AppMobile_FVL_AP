@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/app-button';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, designTokens } from '../../../core/theme';
 import type { Visit } from '../domain/visit';
 import { laborPhase } from '../domain/visit';
@@ -35,6 +38,7 @@ export function ActiveVisitsScreen({
 }: {
   readonly open?: () => Promise<VisitServices>;
 }) {
+  const insets = useSafeAreaInsets();
   const [visits, setVisits] = useState<Visit[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [message, setMessage] = useState('Preparando la visita…');
@@ -116,13 +120,22 @@ export function ActiveVisitsScreen({
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView
+      contentContainerStyle={[styles.content, { paddingTop: insets.top + designTokens.space.md }]}
+    >
       <View style={styles.heading}>
         <Text style={styles.kicker}>ATENCIÓN AL PARTO</Text>
         <Text variant="headlineSmall" style={styles.title} accessibilityRole="header">
           Visitas activas
         </Text>
       </View>
+      <Button
+        mode="contained"
+        testID="ap-new-visit"
+        onPress={() => router.push('/atencion-parto/new')}
+      >
+        Nueva visita
+      </Button>
       {message ? (
         <Text style={styles.status} accessibilityLiveRegion="polite">
           {message}
@@ -133,20 +146,20 @@ export function ActiveVisitsScreen({
         const needsContinuity = idleFor >= 12 * 60 * 60 * 1000;
         return (
           <View key={visit.id} style={styles.visitCard}>
-            <Button
-              mode="outlined"
-              buttonColor={colors.surface}
-              textColor={colors.primary}
-              style={styles.visitButton}
-              contentStyle={styles.controlContent}
+            <Pressable
+              accessibilityRole="button"
               testID={`ap-visit-${visit.id}`}
               onPress={() => router.push(`/atencion-parto/${visit.id}`)}
+              style={({ pressed }) => [styles.visitButton, pressed && styles.pressed]}
             >
-              {summarize(visit, now)}
-            </Button>
+              <Text style={styles.visitText}>{summarize(visit, now)}</Text>
+              <MaterialCommunityIcons name="chevron-right" size={24} color={colors.primary} />
+            </Pressable>
             {visit.closePending ? (
               <>
-                <Text accessibilityRole="alert">Pendiente de cierre</Text>
+                <Text style={styles.question} accessibilityRole="alert">
+                  Pendiente de cierre
+                </Text>
                 <VisitClosureControls
                   busy={busyVisit === visit.id}
                   onClose={(closure) => closeVisit(visit, closure)}
@@ -154,12 +167,9 @@ export function ActiveVisitsScreen({
               </>
             ) : needsContinuity ? (
               <>
-                <Text>¿La paciente sigue en atención?</Text>
+                <Text style={styles.question}>¿La paciente sigue en atención?</Text>
                 <Button
-                  mode="outlined"
-                  textColor={colors.primary}
-                  style={styles.actionButton}
-                  contentStyle={styles.controlContent}
+                  variant="primary"
                   disabled={busyVisit === visit.id}
                   testID={`ap-continuity-yes-${visit.id}`}
                   onPress={() => {
@@ -169,10 +179,7 @@ export function ActiveVisitsScreen({
                   Sí, sigue en atención
                 </Button>
                 <Button
-                  mode="outlined"
-                  textColor={colors.primary}
-                  style={styles.actionButton}
-                  contentStyle={styles.controlContent}
+                  variant="secondary"
                   disabled={busyVisit === visit.id}
                   testID={`ap-continuity-no-${visit.id}`}
                   onPress={() => {
@@ -186,23 +193,9 @@ export function ActiveVisitsScreen({
           </View>
         );
       })}
-      <Button
-        mode="contained"
-        buttonColor={colors.primary}
-        textColor={colors.surface}
-        style={styles.primaryButton}
-        contentStyle={styles.controlContent}
-        testID="ap-new-visit"
-        onPress={() => router.push('/atencion-parto/new')}
-      >
-        Nueva visita
-      </Button>
       {syncPending && (
         <Button
           mode="outlined"
-          textColor={colors.primary}
-          style={styles.actionButton}
-          contentStyle={styles.controlContent}
           disabled={syncBusy}
           loading={syncBusy}
           onPress={async () => {
@@ -236,8 +229,7 @@ export function ActiveVisitsScreen({
 const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
-    paddingHorizontal: designTokens.space.lg,
-    paddingTop: designTokens.space.xl,
+    paddingHorizontal: designTokens.space.screen,
     paddingBottom: designTokens.space.lg,
     gap: designTokens.space.md,
     backgroundColor: colors.background,
@@ -246,30 +238,45 @@ const styles = StyleSheet.create({
   kicker: {
     color: colors.muted,
     fontSize: designTokens.typography.secondarySize,
-    letterSpacing: 0.8,
-    fontWeight: '700',
   },
   title: {
     color: colors.primary,
     fontSize: designTokens.typography.headingMobile,
-    lineHeight: 34,
+    lineHeight: designTokens.typography.headingLine,
   },
   status: {
-    padding: designTokens.space.md,
-    borderRadius: 13,
+    padding: designTokens.space.lg,
+    borderRadius: designTokens.radius.card,
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.infoBorder,
     backgroundColor: colors.infoBackground,
     color: colors.info,
+    lineHeight: designTokens.typography.noticeLine,
   },
   visitCard: {
-    gap: designTokens.space.xs,
-    padding: designTokens.space.sm,
+    gap: designTokens.space.sm,
+    padding: designTokens.space.md,
     borderRadius: designTokens.radius.card,
     backgroundColor: colors.surface,
-    borderWidth: 1,
+    borderWidth: designTokens.border.thin,
     borderColor: colors.border,
   },
-  visitButton: { borderRadius: designTokens.radius.button, borderColor: colors.border, margin: 0 },
-  actionButton: { borderRadius: designTokens.radius.button, borderColor: colors.border, margin: 0 },
-  primaryButton: { borderRadius: designTokens.radius.button, margin: 0 },
-  controlContent: { minHeight: designTokens.control.minHeight },
+  visitButton: {
+    minHeight: designTokens.control.button,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: designTokens.space.xs,
+    padding: designTokens.space.sm,
+    borderRadius: designTokens.radius.inner,
+    backgroundColor: colors.background,
+  },
+  pressed: { backgroundColor: colors.selectedSurface },
+  visitText: {
+    flex: 1,
+    color: colors.text,
+    fontFamily: designTokens.typography.bodyMedium,
+    fontSize: designTokens.typography.labelSize,
+    lineHeight: designTokens.typography.noticeLine,
+  },
+  question: { color: colors.text, fontFamily: designTokens.typography.bodyBold },
 });
