@@ -8,15 +8,26 @@
 
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { ReactElement } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useMemo, useState } from 'react';
-import { Button, Text, TextInput } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../../shared/components/app-button';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, designTokens } from '../../../../core/theme';
+import { AppTextInput } from '../../../../shared/components/app-text-input';
 import { AUTH_TEXTS } from '../auth-texts';
 
-const SHEET_BOTTOM_SPACING = 24;
+const SHEET_BOTTOM_SPACING = designTokens.space.xl;
+const SHEET_HEIGHT_RATIO = 0.73;
 const normalizedOptions = new WeakMap<
   readonly SelectOption<string | number>[],
   readonly string[]
@@ -55,6 +66,7 @@ export const SelectOptionsSheet = <T extends string | number>({
   onClose,
 }: SelectOptionsSheetProps<T>): ReactElement => {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const [query, setQuery] = useState('');
   const normalizedQuery = normalize(query);
   const searchIndex = useMemo(() => (searchable ? searchKeys(options) : []), [options, searchable]);
@@ -75,126 +87,123 @@ export const SelectOptionsSheet = <T extends string | number>({
     <Modal
       visible={visible}
       animationType="slide"
-      presentationStyle="pageSheet"
+      transparent
+      statusBarTranslucent
       onRequestClose={close}
     >
-      <View style={[styles.modal, { paddingBottom: insets.bottom + SHEET_BOTTOM_SPACING }]}>
-        <Text variant="titleLarge" style={styles.title} accessibilityRole="header">
-          {title}
-        </Text>
-        {searchable ? (
-          <TextInput
-            mode="outlined"
-            label="Buscar municipio o código DANE"
-            value={query}
-            onChangeText={setQuery}
-            autoCapitalize="none"
-            autoCorrect={false}
-            accessibilityLabel="Buscar municipio o código DANE"
-            style={styles.searchInput}
-          />
-        ) : null}
-        <FlatList
-          data={visibleOptions}
-          initialNumToRender={12}
-          maxToRenderPerBatch={12}
-          windowSize={5}
-          keyExtractor={(option) => String(option.value)}
-          style={styles.list}
-          keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={
-            <Text style={styles.emptyText}>
-              {searchable && normalizedQuery
-                ? 'No hay municipios que coincidan con la búsqueda.'
-                : 'No hay opciones disponibles.'}
-            </Text>
-          }
-          renderItem={({ item }) => {
-            const isSelected = item.value === value;
-            return (
-              <Pressable
-                onPress={() => {
-                  onSelect(item.value);
-                  close();
-                }}
-                style={styles.option}
-                accessibilityRole="button"
-                accessibilityLabel={item.label}
-                accessibilityState={{ selected: isSelected }}
-              >
-                <Text variant="bodyLarge" style={styles.optionLabel}>
-                  {item.label}
-                </Text>
-                {isSelected ? (
-                  <MaterialCommunityIcons
-                    name="check"
-                    size={22}
-                    color={colors.authAction}
-                    importantForAccessibility="no"
-                  />
-                ) : null}
-              </Pressable>
-            );
-          }}
-        />
-        <Button
-          mode="contained"
-          onPress={close}
-          buttonColor={colors.authAction}
-          textColor={colors.authOnAction}
-          style={styles.closeButton}
-          contentStyle={styles.closeButtonContent}
-          accessibilityRole="button"
-          accessibilityLabel={AUTH_TEXTS.closeNamed(title)}
+      <KeyboardAvoidingView style={styles.scrim} behavior="padding">
+        <View
+          style={[
+            styles.modal,
+            {
+              height: windowHeight * SHEET_HEIGHT_RATIO,
+              paddingBottom: insets.bottom + SHEET_BOTTOM_SPACING,
+            },
+          ]}
         >
-          {AUTH_TEXTS.close}
-        </Button>
-      </View>
+          <Text variant="titleLarge" style={styles.title} accessibilityRole="header">
+            {title}
+          </Text>
+          {searchable ? (
+            <AppTextInput
+              placeholder="Buscar municipio o código DANE"
+              value={query}
+              onChangeText={setQuery}
+              autoCapitalize="none"
+              autoCorrect={false}
+              accessibilityLabel="Buscar municipio o código DANE"
+            />
+          ) : null}
+          <FlatList
+            data={visibleOptions}
+            initialNumToRender={12}
+            maxToRenderPerBatch={12}
+            windowSize={5}
+            keyExtractor={(option) => String(option.value)}
+            style={styles.list}
+            keyboardShouldPersistTaps="handled"
+            ListEmptyComponent={
+              <Text style={styles.emptyText}>
+                {searchable && normalizedQuery
+                  ? 'No hay municipios que coincidan con la búsqueda.'
+                  : 'No hay opciones disponibles.'}
+              </Text>
+            }
+            renderItem={({ item }) => {
+              const isSelected = item.value === value;
+              return (
+                <Pressable
+                  onPress={() => {
+                    onSelect(item.value);
+                    close();
+                  }}
+                  style={styles.option}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.label}
+                  accessibilityState={{ selected: isSelected }}
+                >
+                  <Text style={styles.optionLabel}>{item.label}</Text>
+                  {isSelected ? (
+                    <MaterialCommunityIcons
+                      name="check"
+                      size={22}
+                      color={colors.authAction}
+                      importantForAccessibility="no"
+                    />
+                  ) : null}
+                </Pressable>
+              );
+            }}
+          />
+          <Button
+            mode="contained"
+            onPress={close}
+            accessibilityRole="button"
+            accessibilityLabel={AUTH_TEXTS.closeNamed(title)}
+          >
+            {AUTH_TEXTS.close}
+          </Button>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim },
   modal: {
-    flex: 1,
-    paddingTop: 32,
-    paddingHorizontal: designTokens.space.lg,
-    gap: 16,
-    backgroundColor: colors.authBackground,
+    flexShrink: 1,
+    paddingTop: designTokens.space.xl,
+    borderTopLeftRadius: designTokens.radius.sheet,
+    borderTopRightRadius: designTokens.radius.sheet,
+    paddingHorizontal: designTokens.space.screen,
+    gap: designTokens.space.md,
+    backgroundColor: colors.surface,
   },
   title: {
-    color: colors.authText,
+    color: colors.primary,
     textAlign: 'center',
   },
   list: {
     flex: 1,
   },
-  searchInput: {
-    backgroundColor: colors.surface,
-  },
   emptyText: {
-    paddingVertical: 24,
+    paddingVertical: designTokens.space.xl,
     color: colors.authPlaceholder,
     textAlign: 'center',
   },
   option: {
-    minHeight: 48,
+    minHeight: designTokens.control.minHeight,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    paddingVertical: 12,
+    gap: designTokens.space.xs,
+    paddingVertical: designTokens.space.sm,
   },
   optionLabel: {
     flex: 1,
-    color: colors.authText,
-  },
-  closeButton: {
-    borderTopLeftRadius: designTokens.radius.card,
-    borderTopRightRadius: designTokens.radius.card,
-  },
-  closeButtonContent: {
-    minHeight: 48,
+    color: colors.text,
+    fontSize: designTokens.typography.labelSize,
   },
 });
 

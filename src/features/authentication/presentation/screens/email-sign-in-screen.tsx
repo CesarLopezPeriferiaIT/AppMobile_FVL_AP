@@ -8,7 +8,8 @@
 import { Stack } from 'expo-router';
 import type { ReactElement } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../../shared/components/app-button';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, designTokens } from '../../../../core/theme';
@@ -71,11 +72,6 @@ export const EmailSignInScreen = (): ReactElement => {
               onPress={form.submit}
               disabled={!form.canSubmit}
               loading={form.isSubmitting}
-              buttonColor={colors.authAction}
-              textColor={colors.authOnAction}
-              style={styles.button}
-              contentStyle={styles.buttonContent}
-              labelStyle={styles.buttonLabel}
               accessibilityRole="button"
               accessibilityLabel={AUTH_TEXTS.sendCode}
               accessibilityState={{ disabled: !form.canSubmit, busy: form.isSubmitting }}
@@ -86,7 +82,6 @@ export const EmailSignInScreen = (): ReactElement => {
               mode="text"
               onPress={form.openRegistration}
               disabled={form.isSubmitting}
-              textColor={colors.authAction}
               accessibilityRole="button"
               accessibilityLabel={AUTH_TEXTS.register}
             >
@@ -97,7 +92,6 @@ export const EmailSignInScreen = (): ReactElement => {
                 mode="text"
                 onPress={form.returnToPin}
                 disabled={form.isSubmitting}
-                textColor={colors.authAction}
                 accessibilityRole="button"
                 accessibilityLabel={AUTH_TEXTS.backToPin}
               >
@@ -121,8 +115,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: designTokens.space.lg,
-    gap: 16,
+    paddingHorizontal: designTokens.space.screen,
+    gap: designTokens.space.md,
   },
   notice: {
     color: colors.authText,
@@ -130,18 +124,7 @@ const styles = StyleSheet.create({
   },
   actions: {
     marginTop: 'auto',
-    paddingTop: 24,
-    gap: 12,
-  },
-  button: {
-    borderRadius: designTokens.radius.button,
-  },
-  buttonContent: {
-    minHeight: 48,
-  },
-  buttonLabel: {
-    fontSize: designTokens.typography.bodySize,
-    fontWeight: '500',
-    letterSpacing: 0,
+    paddingTop: designTokens.space.xl,
+    gap: designTokens.space.sm,
   },
 });

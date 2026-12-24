@@ -13,17 +13,16 @@ import type { ReactElement } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
-import { brand, brandAssets, colors, type BrandLogo } from '../../../../core/theme';
+import { brand, brandAssets, colors, designTokens, type BrandLogo } from '../../../../core/theme';
 import { appVersionLabel } from '../app-version';
 
 const APP_ICON_SIZE = 120;
-// PENDIENTE: el círculo del ícono mide unos 132 pt en las pantallas de PIN del Figma; el PNG trae margen.
-export const PIN_ICON_SIZE = 144;
+export const PIN_ICON_SIZE = 140;
 
 const Logo = ({ logo }: { readonly logo: BrandLogo }): ReactElement => (
   <Image
     source={logo.source}
-    style={{ width: logo.width, height: logo.height }}
+    style={[styles.logo, { width: logo.width, height: logo.height }]}
     resizeMode="contain"
     accessible
     accessibilityRole="image"
@@ -79,19 +78,22 @@ export const LoginBranding = (): ReactElement => (
 );
 
 const styles = StyleSheet.create({
+  logo: { flexShrink: 1 },
   branding: {
     alignItems: 'center',
-    gap: 12,
-    marginTop: 12,
+    gap: designTokens.space.sm,
+    marginTop: designTokens.space.sm,
   },
   partnerLogos: {
+    alignSelf: 'stretch',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 24,
+    gap: designTokens.space.xl,
   },
   version: {
     color: colors.authVersion,
+    fontFamily: designTokens.typography.bodyMedium,
   },
   iconFallback: {
     width: APP_ICON_SIZE,

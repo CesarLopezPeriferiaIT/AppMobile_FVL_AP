@@ -25,6 +25,8 @@ export type SelectFieldProps<T extends string | number> = {
   readonly error?: string | null;
   readonly searchable?: boolean;
   readonly testID?: string;
+  /** Etiqueta pequeña, como la de los campos de los formularios clínicos. */
+  readonly smallLabel?: boolean;
 };
 
 export const SelectField = <T extends string | number>({
@@ -37,6 +39,7 @@ export const SelectField = <T extends string | number>({
   error = null,
   searchable = false,
   testID,
+  smallLabel = false,
 }: SelectFieldProps<T>): ReactElement => {
   const [isOpen, setOpen] = useState(false);
   const selected = useMemo(
@@ -47,7 +50,7 @@ export const SelectField = <T extends string | number>({
 
   return (
     <View style={styles.field}>
-      <Text variant="labelMedium" style={styles.label}>
+      <Text variant="labelMedium" style={[styles.label, smallLabel && styles.smallLabel]}>
         {label}
       </Text>
       <Pressable
@@ -73,7 +76,7 @@ export const SelectField = <T extends string | number>({
           <MaterialCommunityIcons
             name="chevron-down"
             size={22}
-            color={colors.authPlaceholder}
+            color={colors.primary}
             importantForAccessibility="no"
           />
         )}
@@ -96,35 +99,40 @@ export const SelectField = <T extends string | number>({
 
 const styles = StyleSheet.create({
   field: {
-    gap: 6,
+    gap: designTokens.space.tight,
   },
   label: {
     color: colors.authText,
     fontSize: designTokens.typography.labelSize,
-    fontWeight: '600',
-    letterSpacing: 0,
+    fontFamily: designTokens.typography.bodyBold,
+  },
+  smallLabel: {
+    color: colors.textSecondary,
+    fontSize: designTokens.typography.secondarySize,
+    lineHeight: designTokens.typography.secondaryLine,
   },
   input: {
-    height: designTokens.control.minHeight,
+    height: designTokens.control.input,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: 16,
+    gap: designTokens.space.xs,
+    paddingHorizontal: designTokens.space.sm,
     borderRadius: designTokens.radius.input,
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.border,
     backgroundColor: colors.surface,
   },
   inputError: {
-    borderWidth: 1,
-    borderColor: colors.authError,
+    borderColor: colors.errorBorder,
   },
   inputDisabled: {
-    opacity: 0.6,
+    backgroundColor: colors.inputDisabled,
   },
   value: {
     flex: 1,
     fontSize: designTokens.typography.bodySize,
-    color: colors.authText,
+    color: colors.textSecondary,
   },
   placeholder: {
     flex: 1,

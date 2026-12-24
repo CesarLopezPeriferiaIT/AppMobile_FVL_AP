@@ -22,33 +22,33 @@ export type BrandAssets = {
   readonly appIcon: BrandLogo | null;
 };
 
-// PENDIENTE: estos PNG son recortes de las capturas del Figma, en baja resolución, para ver el layout.
-// Reemplazarlos por las exportaciones originales (@2x/@3x) con los mismos nombres.
+// Logos extraídos del PDF de diseño de FVL, con transparencia.
+// PENDIENTE: la ilustración de app-icon viene en baja resolución; reemplazarla por el original de FVL.
 export const brandAssets: BrandAssets = {
   partnerLogos: [
     {
       source: require('../../../assets/brand/logo-fvl.png'),
       label: 'Fundación Valle del Lili',
-      width: 143,
-      height: 43,
+      width: 150,
+      height: 36,
     },
     {
       source: require('../../../assets/brand/logo-hospital-padrino.png'),
       label: 'Hospital Padrino',
-      width: 135,
-      height: 50,
+      width: 142,
+      height: 46,
     },
   ],
   programLogo: {
     source: require('../../../assets/brand/logo-clic.png'),
     label: 'CLIC, Comunidad de Liderazgo e Inteligencia Colectiva',
-    width: 162,
-    height: 101,
+    width: 158,
+    height: 95,
   },
   appIcon: {
     source: require('../../../assets/brand/app-icon.png'),
     label: 'Atención de Parto',
-    width: 134,
-    height: 134,
+    width: 140,
+    height: 140,
   },
 };
