@@ -10,7 +10,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import type { ReactElement } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/app-button';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { brand, colors, designTokens } from '../../../core/theme';
@@ -19,9 +20,8 @@ import { OutboxStatusPanel } from '../../offline';
 
 export const UPCOMING_MESSAGE = 'Próximamente';
 
-const MENU_BUTTON_HEIGHT = designTokens.control.minHeight;
-const MENU_ICON_SIZE = 20;
-const MENU_LABEL_SIZE = designTokens.typography.bodySize;
+const MENU_BUTTON_HEIGHT = designTokens.control.button;
+const MENU_ICON_SIZE = 24;
 
 export const HomeScreen = (): ReactElement => {
   const insets = useSafeAreaInsets();
@@ -60,23 +60,16 @@ export const HomeScreen = (): ReactElement => {
               color={color}
             />
           )}
-          buttonColor={colors.primary}
-          textColor={colors.authOnAction}
-          style={styles.button}
           contentStyle={styles.buttonContent}
-          labelStyle={styles.buttonLabel}
           accessibilityRole="button"
           accessibilityLabel="Nuevo paciente"
         >
           Nuevo Paciente
         </Button>
         <Button
-          mode="outlined"
+          variant="secondary"
           testID="ap-open-visits"
           onPress={() => router.push('/atencion-parto')}
-          textColor={colors.primary}
-          style={styles.visitsButton}
-          contentStyle={styles.buttonContent}
         >
           Atención al parto · Visitas
         </Button>
@@ -92,12 +85,12 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: designTokens.space.lg,
+    paddingHorizontal: designTokens.space.screen,
     paddingBottom: designTokens.space.lg,
     gap: designTokens.space.md,
   },
   brandHeader: {
-    minHeight: 76,
+    minHeight: designTokens.control.brandHeader,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -107,33 +100,18 @@ const styles = StyleSheet.create({
   eyebrow: {
     color: colors.muted,
     fontSize: designTokens.typography.secondarySize,
-    letterSpacing: 0.8,
-    fontWeight: '700',
   },
   title: {
     color: colors.primary,
     fontSize: designTokens.typography.headingMobile,
-    lineHeight: 34,
-    fontWeight: '600',
+    lineHeight: designTokens.typography.headingLine,
+    fontFamily: designTokens.typography.bodyBold,
   },
   banners: {
     gap: designTokens.space.sm,
   },
-  button: {
-    borderRadius: designTokens.radius.button,
-  },
-  visitsButton: {
-    borderRadius: designTokens.radius.button,
-    borderColor: colors.border,
-  },
   buttonContent: {
     minHeight: MENU_BUTTON_HEIGHT,
     flexDirection: 'row-reverse',
-  },
-  buttonLabel: {
-    fontSize: MENU_LABEL_SIZE,
-    lineHeight: 22,
-    fontWeight: '700',
-    letterSpacing: 0,
   },
 });

@@ -20,7 +20,8 @@ import {
   View,
   type ScrollViewInstance,
 } from 'react-native';
-import { Button, IconButton, Text } from 'react-native-paper';
+import { IconButton, Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/app-button';
 import { useLocalSearchParams, usePreventRemove, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, designTokens } from '../../../core/theme';
@@ -428,7 +429,8 @@ export function VisitScreen({
     >
       <View style={styles.topBar}>
         <IconButton
-          icon="arrow-left"
+          icon="chevron-left"
+          iconColor={colors.text}
           onPress={goBack}
           disabled={busy}
           testID="ap-previous-step"
@@ -441,7 +443,9 @@ export function VisitScreen({
         </Button>
       </View>
       {delivery && delivery.id === storedVisitId ? (
-        <Text accessibilityLiveRegion="polite">Estado de envío: {delivery.label}</Text>
+        <Text style={styles.statusText} accessibilityLiveRegion="polite">
+          Estado de envío: {delivery.label}
+        </Text>
       ) : null}
       {/* HU-PROP-006 · «Módulos clínicos» oculto temporalmente por solicitud del usuario (2026-12-15).
           La ruta /atencion-parto/modulos y la sincronización se conservan. Para reactivar, quite este comentario.
@@ -482,7 +486,13 @@ export function VisitScreen({
           </View>
         </View>
       ) : null}
-      <Text style={styles.statusText} accessibilityLiveRegion="polite">
+      <Text
+        style={[
+          styles.statusText,
+          message && !(reviewing && !editingPrevious) ? styles.statusBox : styles.statusEmpty,
+        ]}
+        accessibilityLiveRegion="polite"
+      >
         {reviewing && !editingPrevious ? '' : message}
       </Text>
       {bothEmergenciesPositive && !reviewing ? (
@@ -559,7 +569,7 @@ export function VisitScreen({
       displayedScreen &&
       !transferPreparation &&
       (reviewing || (visit.completed && !visit.closed && !noEligible && !emergencyScreen)) ? (
-        <View style={styles.resultCard}>
+        <View style={styles.reviewGroup}>
           <Text style={styles.contextDetail}>
             {editingPrevious ? 'Editar datos' : 'Consulta de datos guardados'}:{' '}
             {formDefinitionsFor(visit.ruleSetId).pantallas[displayedScreen].titulo}.
@@ -618,11 +628,7 @@ export function VisitScreen({
         <Button
           mode="contained"
           testID="ap-open-transfer-preparation"
-          buttonColor={colors.primary}
-          textColor={colors.surface}
           disabled={busy}
-          style={styles.primaryButton}
-          contentStyle={styles.controlContent}
           onPress={() => {
             void prepareTransfer();
           }}
@@ -647,10 +653,6 @@ export function VisitScreen({
           />
           <Button
             mode="contained"
-            buttonColor={colors.primary}
-            textColor={colors.surface}
-            style={styles.primaryButton}
-            contentStyle={styles.controlContent}
             testID="ap-confirm-transfer"
             disabled={busy || !transferAt}
             onPress={() => {
@@ -719,12 +721,8 @@ export function VisitScreen({
           </Text>
           <Button
             mode="contained"
-            buttonColor={colors.primary}
-            textColor={colors.surface}
             disabled={busy}
             testID="ap-no-eligible-understood"
-            style={styles.primaryButton}
-            contentStyle={styles.controlContent}
             onPress={() => {
               void closeCurrent({ kind: 'not-eligible' });
             }}
@@ -754,12 +752,8 @@ export function VisitScreen({
           />
           <Button
             mode="contained"
-            buttonColor={colors.primary}
-            textColor={colors.surface}
             disabled={busy || !transferAt}
             testID="ap-emergency-close-referral"
-            style={styles.primaryButton}
-            contentStyle={styles.controlContent}
             onPress={() => {
               void closeCurrent({ kind: 'referral', at: transferAt });
             }}
@@ -804,12 +798,12 @@ const styles = StyleSheet.create({
   hidden: { display: 'none' },
   content: {
     flexGrow: 1,
-    paddingHorizontal: designTokens.space.lg,
+    paddingHorizontal: designTokens.space.screen,
     gap: designTokens.space.md,
     backgroundColor: colors.background,
   },
   topBar: {
-    minHeight: 48,
+    minHeight: designTokens.control.minHeight,
     flexDirection: 'row',
     alignItems: 'center',
     gap: designTokens.space.xs,
@@ -817,76 +811,100 @@ const styles = StyleSheet.create({
   backButton: {
     width: designTokens.control.minHeight,
     height: designTokens.control.minHeight,
-    margin: 0,
+    margin: designTokens.space.none,
     borderRadius: designTokens.radius.button,
   },
-  topBarTitle: {
-    flex: 1,
-    color: colors.primary,
-    fontSize: designTokens.typography.labelSize,
-    fontWeight: '700',
-  },
+  topBarTitle: { flex: 1, color: colors.text, fontSize: designTokens.typography.bodySize },
   contextCard: {
     gap: designTokens.space.xxs,
-    padding: designTokens.space.md,
-    borderRadius: 12,
-    backgroundColor: colors.selectedSurface,
+    paddingHorizontal: designTokens.space.lg,
+    paddingVertical: designTokens.space.md,
+    borderRadius: designTokens.radius.card,
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.successBorder,
+    backgroundColor: colors.successBackground,
   },
   contextLabel: {
-    color: colors.muted,
-    fontSize: designTokens.typography.secondarySize,
-    letterSpacing: 0.8,
+    color: colors.success,
+    fontFamily: designTokens.typography.bodyBold,
+    fontSize: designTokens.typography.bodySize,
+    lineHeight: designTokens.typography.bodyLine,
   },
-  contextTitle: { color: colors.primary, fontSize: designTokens.typography.labelSize },
+  contextTitle: {
+    color: colors.muted,
+    fontFamily: designTokens.typography.body,
+    fontSize: designTokens.typography.labelSize,
+    lineHeight: designTokens.typography.noticeLine,
+  },
   contextDetail: {
     color: colors.muted,
-    fontSize: designTokens.typography.secondarySize,
-    lineHeight: 18,
+    fontSize: designTokens.typography.labelSize,
+    lineHeight: designTokens.typography.noticeLine,
   },
   progressCard: {
     gap: designTokens.space.xs,
     padding: designTokens.space.md,
     borderRadius: designTokens.radius.card,
     backgroundColor: colors.surface,
-    borderWidth: 1,
+    borderWidth: designTokens.border.thin,
     borderColor: colors.border,
   },
   progressHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   progressTitle: {
     color: colors.text,
-    fontSize: designTokens.typography.labelSize,
-    fontWeight: '700',
+    fontFamily: designTokens.typography.bodyBold,
+    fontSize: designTokens.typography.bodySize,
   },
   progressDetail: { color: colors.muted, fontSize: designTokens.typography.secondarySize },
-  progressTrack: { flexDirection: 'row', gap: designTokens.space.xxs },
-  progressSegment: { height: 4, flex: 1, borderRadius: 4, backgroundColor: colors.border },
+  progressTrack: { flexDirection: 'row', gap: designTokens.space.tight },
+  progressSegment: {
+    height: designTokens.control.progress,
+    flex: 1,
+    borderRadius: designTokens.radius.bar,
+    backgroundColor: colors.border,
+  },
   progressSegmentDone: { backgroundColor: colors.primary },
-  statusText: { color: colors.muted, fontSize: designTokens.typography.bodySize, lineHeight: 22 },
   criticalNotice: {
     padding: designTokens.space.md,
-    borderRadius: 13,
+    borderRadius: designTokens.radius.card,
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.critical,
     backgroundColor: colors.criticalBackground,
     color: colors.critical,
     fontSize: designTokens.typography.bodySize,
-    lineHeight: 22,
+    lineHeight: designTokens.typography.bodyLine,
   },
+  statusText: { color: colors.muted, fontSize: designTokens.typography.labelSize },
+  statusEmpty: { position: 'absolute' },
+  statusBox: {
+    padding: designTokens.space.md,
+    borderRadius: designTokens.radius.card,
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    lineHeight: designTokens.typography.labelLine,
+  },
+  reviewGroup: { gap: designTokens.space.sm },
   resultCard: {
     gap: designTokens.space.sm,
     padding: designTokens.space.md,
     borderRadius: designTokens.radius.card,
     backgroundColor: colors.surface,
-    borderWidth: 1,
+    borderWidth: designTokens.border.thin,
     borderColor: colors.border,
   },
-  resultText: { color: colors.text, fontSize: designTokens.typography.bodySize, lineHeight: 22 },
-  primaryButton: { borderRadius: designTokens.radius.button, margin: 0 },
-  controlContent: { minHeight: designTokens.control.minHeight },
-  input: { minHeight: designTokens.control.minHeight, backgroundColor: colors.surface },
-  inputOutline: { borderRadius: designTokens.radius.input },
+  resultText: {
+    color: colors.text,
+    fontSize: designTokens.typography.bodySize,
+    lineHeight: designTokens.typography.bodyLine,
+  },
   statusCard: {
-    padding: designTokens.space.md,
-    borderRadius: 13,
+    padding: designTokens.space.lg,
+    borderRadius: designTokens.radius.card,
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.successBorder,
     backgroundColor: colors.successBackground,
     color: colors.success,
+    lineHeight: designTokens.typography.noticeLine,
   },
 });

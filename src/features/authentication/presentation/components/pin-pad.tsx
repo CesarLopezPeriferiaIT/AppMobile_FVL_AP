@@ -11,7 +11,7 @@ import type { ReactElement } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
-import { colors } from '../../../../core/theme';
+import { colors, designTokens } from '../../../../core/theme';
 import { PIN_LENGTH } from '../../domain/pin-rules';
 import { AUTH_TEXTS } from '../auth-texts';
 
@@ -93,43 +93,43 @@ export const PinPad = ({ onDigit, onDelete, disabled }: PinPadProps): ReactEleme
   </View>
 );
 
-// PENDIENTE: medidas estimadas de las pantallas de PIN del Figma (1 px del marco ≈ 1 pt); confirmar con el Figma.
-const KEY_WIDTH = 104;
-const KEY_HEIGHT = 68;
-const KEY_GAP = 12;
+// Medidas de las pantallas de PIN del diseño FVL (páginas 5 y 8 a 10).
+const KEY_WIDTH = designTokens.control.pinKeyWidth;
+const KEY_HEIGHT = designTokens.control.pinKeyHeight;
+const KEY_GAP = designTokens.space.sm;
 const KEYS_PER_ROW = 3;
-const BOX_WIDTH = 52;
-const BOX_HEIGHT = 56;
+const BOX_WIDTH = designTokens.control.pinWidth;
+const BOX_HEIGHT = designTokens.control.pinHeight;
 
 const styles = StyleSheet.create({
   boxes: {
     flexDirection: 'row',
-    gap: 16,
+    gap: designTokens.space.pinGap,
   },
   box: {
     width: BOX_WIDTH,
     height: BOX_HEIGHT,
-    borderRadius: 6,
-    borderWidth: 1,
+    borderRadius: designTokens.radius.pin,
+    borderWidth: designTokens.border.thin,
     borderColor: colors.authOutline,
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'flex-end',
-    paddingBottom: 10,
+    paddingBottom: designTokens.space.pinBase,
   },
   boxError: {
     borderColor: colors.authPinError,
   },
   boxDash: {
-    width: 16,
-    height: 1,
+    width: designTokens.control.pinDash,
+    height: designTokens.border.thin,
     backgroundColor: colors.authPinPlaceholder,
   },
   boxDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    marginBottom: 12,
+    width: designTokens.control.pinDot,
+    height: designTokens.control.pinDot,
+    borderRadius: designTokens.radius.pill,
+    marginBottom: designTokens.space.sm,
     backgroundColor: colors.authText,
   },
   pad: {
@@ -137,7 +137,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    rowGap: 8,
+    rowGap: designTokens.space.xs,
   },
   key: {
     width: KEY_WIDTH,
@@ -150,11 +150,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.authOutline,
   },
   keyDisabled: {
-    opacity: 0.35,
+    opacity: designTokens.opacity.disabled,
   },
   keyLabel: {
-    fontSize: 40,
-    lineHeight: 48,
+    fontSize: designTokens.typography.pinKeySize,
+    lineHeight: designTokens.typography.pinKeyLine,
     color: colors.authText,
   },
 });

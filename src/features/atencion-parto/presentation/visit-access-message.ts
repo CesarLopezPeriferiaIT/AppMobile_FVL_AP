@@ -1,7 +1,7 @@
 const messages: Readonly<Record<string, string>> = {
   AP_REAUTH_REQUIRED: 'Vuelve a iniciar sesión para acceder a Atención al Parto.',
-  AP_OFFLINE_PERMIT_INVALID:
-    'No se pudo verificar el permiso de trabajo sin conexión. Conéctate e inicia sesión de nuevo.',
+  AP_OFFLINE_PERMIT_UNAVAILABLE:
+    'El permiso para trabajar sin conexión venció o no está disponible. Conéctate a internet para continuar.',
   AP_ACCESS_DENIED:
     'No fue posible validar el acceso de tu sesión a Atención al Parto. Inicia sesión de nuevo o solicita ayuda.',
   AP_INSTALLATION_REVOKED: 'Este dispositivo ya no está autorizado. Contacta con soporte.',

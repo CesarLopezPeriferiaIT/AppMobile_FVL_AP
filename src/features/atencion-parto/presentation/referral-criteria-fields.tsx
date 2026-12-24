@@ -99,7 +99,7 @@ export function ReferralCriteriaFields({
 const styles = StyleSheet.create({
   groups: { gap: designTokens.space.sm },
   card: {
-    borderWidth: 1,
+    borderWidth: designTokens.border.thin,
     borderColor: colors.border,
     borderRadius: designTokens.radius.card,
     padding: designTokens.space.xs,
@@ -118,7 +118,7 @@ const styles = StyleSheet.create({
   help: {
     color: colors.muted,
     fontSize: designTokens.typography.secondarySize,
-    lineHeight: 18,
+    lineHeight: designTokens.typography.secondaryLine,
     paddingHorizontal: designTokens.space.xs,
   },
 });

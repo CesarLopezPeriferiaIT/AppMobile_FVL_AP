@@ -75,14 +75,14 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'space-evenly',
-    paddingHorizontal: designTokens.space.lg,
+    paddingHorizontal: designTokens.space.screen,
     backgroundColor: colors.authBackground,
   },
   title: {
     color: colors.authAction,
-    fontSize: designTokens.typography.headingMobile,
-    lineHeight: 34,
-    fontWeight: '700',
+    fontSize: designTokens.typography.brandSize,
+    lineHeight: designTokens.typography.brandLine,
+    fontFamily: designTokens.typography.bodyBold,
     textAlign: 'center',
   },
 });

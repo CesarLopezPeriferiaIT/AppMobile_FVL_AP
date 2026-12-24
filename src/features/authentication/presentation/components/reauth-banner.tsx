@@ -8,8 +8,9 @@
 
 import type { ReactElement } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Button } from 'react-native-paper';
+import { Button } from '../../../../shared/components/app-button';
 
+import { designTokens } from '../../../../core/theme';
 import { Notice } from '../../../../shared/components/notice';
 import { REAUTH_BANNER_MESSAGE } from '../auth-messages';
 import { useAuthStore } from '../auth-store';
@@ -41,11 +42,11 @@ export const ReauthBanner = (): ReactElement | null => {
 
 const styles = StyleSheet.create({
   banner: {
-    gap: 4,
+    gap: designTokens.space.xxs,
   },
   action: {
     alignSelf: 'flex-end',
-    minHeight: 48,
+    minHeight: designTokens.control.minHeight,
     justifyContent: 'center',
   },
 });

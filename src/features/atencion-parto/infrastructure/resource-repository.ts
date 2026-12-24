@@ -250,6 +250,24 @@ async function workingRuleSet(
   return working;
 }
 
+/** Reglas guardadas en el equipo, sin red: para abrir AP con un permiso sin conexión. */
+export async function loadStoredRuleSet(
+  siteId: string,
+  trustPolicy: ResourceTrustPolicy,
+  trustedKeysJson: string | undefined,
+  appVersion: string,
+  deps: RulePackageDeps,
+) {
+  const rules = await workingRuleSet(
+    siteId,
+    trustedKeysFor(trustPolicy, trustedKeysJson),
+    deps,
+    appVersion,
+  );
+  if (!rules) throw new Error('AP_RULES_NOT_DOWNLOADED');
+  return { ruleSetId: rules.ruleSetId };
+}
+
 /**
  * Recursos para abrir AP. Las reglas salen de la versión activa local (se actualizan tras el login);
  * si el equipo aún no tiene ninguna, se descargan aquí de la BD y, si no se puede, AP queda bloqueada.

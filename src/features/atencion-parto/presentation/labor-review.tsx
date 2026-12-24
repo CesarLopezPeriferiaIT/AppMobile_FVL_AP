@@ -6,7 +6,9 @@
  */
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Button, Text, TextInput } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/app-button';
+import { LabeledTextInput } from '../../../shared/components/labeled-text-input';
 import { colors, designTokens } from '../../../core/theme';
 import type { LaborAction } from '../application/partogram';
 import { laborDestination } from '../domain/partogram';
@@ -85,8 +87,10 @@ export function LaborReview({ visit, busy, run, closeObservation, onDirty }: Pro
   if (visit.screen === 'P-16')
     return (
       <View style={styles.card}>
-        <Text variant="titleMedium">Bishop e inducción</Text>
-        <TextInput
+        <Text variant="headlineSmall" style={styles.title}>
+          Bishop e inducción
+        </Text>
+        <LabeledTextInput
           label="Puntaje de Bishop"
           value={bishop}
           onChangeText={(value) => {
@@ -139,7 +143,9 @@ export function LaborReview({ visit, busy, run, closeObservation, onDirty }: Pro
       savedConduction.rate === currentRate;
     return (
       <View style={styles.card}>
-        <Text variant="titleMedium">Conducción del trabajo de parto</Text>
+        <Text variant="headlineSmall" style={styles.title}>
+          Conducción del trabajo de parto
+        </Text>
         <Text>Contracciones en 10 minutos: {f.contracciones_10 ?? 'Sin dato'}</Text>
         {eligible ? (
           choose('¿Hay oxitocina para conducción?', available, (value) => {
@@ -152,7 +158,7 @@ export function LaborReview({ visit, busy, run, closeObservation, onDirty }: Pro
         {eligible && available === false && <Text>Sin oxitocina para la conducción: remita.</Text>}
         {eligible && available === true && (
           <>
-            <TextInput
+            <LabeledTextInput
               label="Velocidad ya registrada por el profesional (cc/h)"
               value={rate}
               onChangeText={(value) => {
@@ -212,7 +218,7 @@ export function LaborReview({ visit, busy, run, closeObservation, onDirty }: Pro
 
   return (
     <View style={styles.card}>
-      <Text variant="titleMedium">
+      <Text variant="headlineSmall" style={styles.title}>
         {visit.screen === 'P-15' ? 'Fase latente' : 'Revisar trabajo de parto'}
       </Text>
       <Text>
@@ -276,7 +282,14 @@ export function LaborReview({ visit, busy, run, closeObservation, onDirty }: Pro
 }
 
 const styles = StyleSheet.create({
+  title: {
+    color: colors.primary,
+    fontSize: designTokens.typography.headingMobile,
+    lineHeight: designTokens.typography.headingLine,
+  },
   card: {
+    borderWidth: designTokens.border.thin,
+    borderColor: colors.border,
     gap: designTokens.space.sm,
     padding: designTokens.space.md,
     backgroundColor: colors.surface,

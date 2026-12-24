@@ -12,7 +12,7 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors } from '../../core/theme';
+import { colors, designTokens } from '../../core/theme';
 import { useIsOffline } from '../hooks/use-is-offline';
 
 export const OFFLINE_LABEL = 'Sin conexión a internet';
@@ -55,15 +55,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     pointerEvents: 'none',
     zIndex: 10,
-    elevation: 10,
+    elevation: designTokens.elevation.overlay,
   },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
+    gap: designTokens.space.tight,
+    paddingHorizontal: designTokens.space.sm,
+    paddingVertical: designTokens.space.tight,
+    borderRadius: designTokens.radius.pill,
     backgroundColor: colors.text,
   },
   text: {

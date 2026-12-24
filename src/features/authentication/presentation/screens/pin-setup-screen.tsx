@@ -9,6 +9,7 @@
 import type { ReactElement } from 'react';
 import { StyleSheet } from 'react-native';
 
+import { designTokens } from '../../../../core/theme';
 import { PinBoxes, PinPad } from '../components/pin-pad';
 import { PinMessage, PinScreenLayout } from '../components/pin-screen-layout';
 import { usePinSetup } from '../hooks/use-pin-setup';
@@ -32,6 +33,6 @@ export const PinSetupScreen = (): ReactElement => {
 
 const styles = StyleSheet.create({
   setupContent: {
-    gap: 40,
+    gap: designTokens.space.xxxl,
   },
 });
