@@ -15,6 +15,7 @@ type Delivery = VisitDelivery & { readonly inProgress: boolean };
 
 export function deliveryLabel(row: Delivery) {
   if (row.state === 'conflict') return 'Conflicto';
+  if (row.state === 'rejected') return 'Rechazado';
   if (row.inProgress) return 'Enviando';
   if (row.state === 'failed') return 'Falló';
   if (row.state === 'sent') return 'Enviado';
@@ -117,6 +118,12 @@ export function VisitDeliveryScreen() {
           {row.state === 'conflict' && (
             <Text>Hay cambios que requieren revisión. La atención permanece guardada.</Text>
           )}
+          {row.state === 'rejected' && (
+            <Text>
+              El servidor no admitió estos cambios. La atención permanece guardada. Reintente el
+              envío o contacte con soporte.
+            </Text>
+          )}
           {!row.inProgress && row.state === 'failed' && (
             <Text>El envío sigue pendiente. La atención permanece guardada.</Text>
           )}
@@ -137,6 +144,7 @@ export function VisitDeliveryScreen() {
           onPress={async () => {
             setBusy(true);
             try {
+              await service.retryRejected();
               await service.syncPending?.();
             } catch {
               setMessage('El envío sigue pendiente. La atención permanece guardada.');

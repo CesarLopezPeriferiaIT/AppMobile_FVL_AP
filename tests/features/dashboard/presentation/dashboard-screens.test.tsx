@@ -9,6 +9,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { renderRouter } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 import type { ReactElement } from 'react';
+import { Alert } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import {
@@ -37,6 +38,11 @@ jest.mock('../../../../src/features/offline/infrastructure/offline-services', ()
     subscribeStatus: mockChannel.subscribe,
     refreshStatus: async () => mockChannel.current(),
   }),
+}));
+
+const mockUnsentVisits = jest.fn(async () => 0);
+jest.mock('../../../../src/features/atencion-parto/infrastructure/visit-services', () => ({
+  countUnsentVisits: () => mockUnsentVisits(),
 }));
 
 jest.setTimeout(20_000);
@@ -116,6 +122,47 @@ describe('Guide and information tabs', () => {
     expect(screen.getByText('Próximamente')).toBeTruthy();
     await fireEvent.press(screen.getByLabelText('Cerrar sesión'));
     await waitFor(() => expect(mockServices.current.signOut).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(useAuthStore.getState().status).toBe('unauthenticated'));
+  });
+});
+
+describe('signing out with unsent visits', () => {
+  const pressSignOut = async (visits: number, answer: 'Cancelar' | 'Cerrar sesión') => {
+    mockUnsentVisits.mockResolvedValueOnce(visits);
+    const alert = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation((_title, _message, buttons) =>
+        buttons?.find(({ text }) => text === answer)?.onPress?.(),
+      );
+    await renderScreen(<InformationScreen />);
+    await fireEvent.press(screen.getByLabelText('Cerrar sesión'));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    const [title, message] = alert.mock.calls[0]!;
+    alert.mockRestore();
+    return { title, message };
+  };
+
+  it('keeps the session when the professional cancels, and lets them try again', async () => {
+    const { title, message } = await pressSignOut(2, 'Cancelar');
+    expect(title).toBe('Hay visitas sin enviar');
+    expect(message).toContain('Tienes 2 visitas sin enviar');
+    expect(message).toContain('quedarán guardadas en este celular');
+    await waitFor(() => expect(screen.getByLabelText('Cerrar sesión')).toBeEnabled());
+    expect(mockServices.current.signOut).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().status).toBe('authenticated');
+  });
+
+  it('signs out when the professional confirms', async () => {
+    const { message } = await pressSignOut(1, 'Cerrar sesión');
+    expect(message).toContain('Tienes 1 visita sin enviar');
+    await waitFor(() => expect(mockServices.current.signOut).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(useAuthStore.getState().status).toBe('unauthenticated'));
+  });
+
+  it('does not trap the professional when the local database cannot be read', async () => {
+    mockUnsentVisits.mockRejectedValueOnce(new Error('PARTITION_KEY_UNAVAILABLE'));
+    await renderScreen(<InformationScreen />);
+    await fireEvent.press(screen.getByLabelText('Cerrar sesión'));
     await waitFor(() => expect(useAuthStore.getState().status).toBe('unauthenticated'));
   });
 });

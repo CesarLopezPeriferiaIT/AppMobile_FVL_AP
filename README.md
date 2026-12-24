@@ -42,6 +42,19 @@ Mientras FVL define el perfil de firma y aprobación, configura explícitamente 
 
 Cuando FVL confirme el perfil, cambia la variable a `signed` en los cuatro ambientes y configura `EXPO_PUBLIC_AP_RESOURCE_TRUSTED_KEYS_JSON` con un mapa JSON de `keyId` a llave pública Ed25519 cruda de 32 bytes en hexadecimal. La app verificará la publicación firmada de U-03/U-05 y la compatibilidad exacta del motor. La llave pública corresponde al publicador institucional; la privada permanece fuera de la app y del repositorio. No copies llaves efímeras de los fixtures Docker.
 
+## Trabajo sin conexión
+
+Con internet, Atenciones entrega a la app un permiso firmado que dura hasta 24 horas. La app lo pide al iniciar sesión, lo renueva al volver la red o la app a primer plano (a lo sumo cada hora) y lo guarda en el almacenamiento seguro del equipo. Sin internet permite iniciar y continuar visitas mientras esté vigente, también después de cerrar la app.
+
+| Variable | Contenido |
+| --- | --- |
+| `EXPO_PUBLIC_AP_OFFLINE_SIGNING_KEY_ID` | Identificador de la llave; igual al de Atenciones. |
+| `EXPO_PUBLIC_AP_OFFLINE_PUBLIC_KEY_HEX` | Llave pública Ed25519 de 32 bytes en hexadecimal. |
+
+- Sin estas variables, o si Atenciones no entrega el permiso, AP funciona solo con conexión.
+- El permiso se borra al cerrar sesión o cuando el servidor niega el acceso. Queda sin efecto al vencer, al atrasar el reloj del equipo, con otra cuenta o en otra instalación.
+- La hora del equipo debe diferir menos de un minuto de la del servidor al recibirlo.
+
 ## Rutas de los servicios de AP
 
 `EXPO_PUBLIC_AP_ROUTES` indica cómo publica el gateway los servicios, siempre en el host de `EXPO_PUBLIC_API_HOST`:

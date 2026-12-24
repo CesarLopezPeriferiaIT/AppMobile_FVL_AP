@@ -50,7 +50,9 @@ const setup = (path = ':memory:', initialize = true) => {
   const sqlite = new DatabaseSync(path);
   sqlite.exec('PRAGMA foreign_keys=ON');
   if (initialize) {
-    for (const sql of visitMigrations[0]!.statements) sqlite.exec(sql);
+    // La versión 5 crea las tablas de envío que la app siempre tiene al abrir la base.
+    for (const index of [0, 4])
+      for (const sql of visitMigrations[index]!.statements) sqlite.exec(sql);
   }
   const run = jest.fn(async (sql: string, params: readonly SqlValue[] = []) => ({
     changes: Number(sqlite.prepare(sql).run(...params).changes),
@@ -615,14 +617,13 @@ it('preserves the prepared body and stops automatic resends when a version confl
       isConflicted: async (id) =>
         (await repository.delivery()).some((row) => row.visitId === id && row.state === 'conflict'),
     });
-    await expect(submit()).rejects.toThrow('Conflict');
     await expect(submit()).rejects.toThrow('AP_SYNC_CONFLICT');
+    // Queda retenida: el siguiente envío no la repite ni falla por ella.
+    await expect(submit()).resolves.toBeUndefined();
     expect(protectOperation).toHaveBeenCalledTimes(1);
     expect(await repository.delivery()).toMatchObject([{ state: 'conflict', remaining: 1 }]);
-    expect(await repository.nextOperation()).toMatchObject({
-      opId: 'conflict-op',
-      payload: { fields: { eg_semanas: 38 } },
-    });
+    expect(await repository.nextOperation()).toBeNull();
+    expect(await repository.get('visit')).toMatchObject({ fields: { eg_semanas: 38 } });
   } finally {
     await repository.close();
   }

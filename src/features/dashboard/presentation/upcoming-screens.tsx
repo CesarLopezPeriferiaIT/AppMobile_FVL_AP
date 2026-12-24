@@ -6,7 +6,7 @@
  * @version 1.0.0
  */
 
-import type { ReactElement, ReactNode } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { Button } from '../../../shared/components/app-button';
@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, designTokens } from '../../../core/theme';
 import { Notice } from '../../../shared/components/notice';
+import { confirmSignOut } from '../../atencion-parto/presentation/confirm-sign-out';
 import { useLogout } from '../../authentication';
 import { UPCOMING_MESSAGE } from './home-screen';
 
@@ -58,6 +59,17 @@ export const GuideScreen = (): ReactElement => <UpcomingScreen title="Guía" />;
 
 export const InformationScreen = (): ReactElement => {
   const { logout, errorMessage, isSigningOut } = useLogout(confirmPendingSync);
+  const [isConfirming, setIsConfirming] = useState(false);
+  const isBusy = isConfirming || isSigningOut;
+
+  const signOut = async (): Promise<void> => {
+    setIsConfirming(true);
+    try {
+      if (await confirmSignOut()) await logout();
+    } finally {
+      setIsConfirming(false);
+    }
+  };
 
   return (
     <UpcomingScreen title="Información">
@@ -66,9 +78,9 @@ export const InformationScreen = (): ReactElement => {
         {errorMessage ? <Notice message={errorMessage} inline /> : null}
         <Button
           mode="outlined"
-          onPress={() => void logout()}
-          loading={isSigningOut}
-          disabled={isSigningOut}
+          onPress={() => void signOut()}
+          loading={isBusy}
+          disabled={isBusy}
           accessibilityRole="button"
           accessibilityLabel="Cerrar sesión"
         >

@@ -126,7 +126,8 @@ it('HU-01/02/04/05 captures through real forms and HU-03 resumes after closing a
     serverVersion: null,
   };
   try {
-    for (const sql of visitMigrations[0]!.statements) connection.sqlite.exec(sql);
+    for (const index of [0, 4])
+      for (const sql of visitMigrations[index]!.statements) connection.sqlite.exec(sql);
     for (const input of [eligible, admission, vitals, fetal]) {
       const save = jest.fn(async (fields: Capture) => {
         const result = await saveVisitStep(
@@ -229,7 +230,8 @@ it('HU-03 persists a pending closure across SQLite reopen and closes locally as 
     serverVersion: null,
   };
   try {
-    for (const sql of visitMigrations[0]!.statements) connection.sqlite.exec(sql);
+    for (const index of [0, 4])
+      for (const sql of visitMigrations[index]!.statements) connection.sqlite.exec(sql);
     await connection.repository.save(
       visit,
       {
@@ -301,7 +303,8 @@ it('HU-01 closes a noneligible intake as No elegible and excludes it from active
     serverVersion: null,
   };
   try {
-    for (const sql of visitMigrations[0]!.statements) connection.sqlite.exec(sql);
+    for (const index of [0, 4])
+      for (const sql of visitMigrations[index]!.statements) connection.sqlite.exec(sql);
     const saved = await saveVisitStep(
       connection.repository,
       rules,
@@ -384,7 +387,8 @@ it('edits a previous intake stage with real rules and SQLite, recalculates age a
     serverVersion: null,
   };
   try {
-    for (const sql of visitMigrations[0]!.statements) connection.sqlite.exec(sql);
+    for (const index of [0, 4])
+      for (const sql of visitMigrations[index]!.statements) connection.sqlite.exec(sql);
     for (const input of [eligible, admission, vitals]) {
       const result = await saveVisitStep(connection.repository, rules, visit, input, newId, now);
       expect(result.kind).toBe('saved');

@@ -32,5 +32,23 @@ export interface VisitDelivery {
   readonly closed: boolean;
   readonly remaining: number;
   readonly updatedAt: string;
-  readonly state: 'pending' | 'sent' | 'failed' | 'conflict';
+  readonly state: 'pending' | 'sent' | 'failed' | 'conflict' | 'rejected';
 }
+
+/**
+ * Motivo por el que una visita no se puede enviar hasta que alguien la revise: el servidor tiene otra
+ * versión (`conflict`) o no admite el cambio (`rejected`). Repetir el envío no lo resuelve.
+ */
+export type VisitBlock = 'conflict' | 'rejected';
+
+/** El servidor respondió sobre esta visita y la dejó retenida; las demás pueden seguir enviándose. */
+export type VisitBlockedError = Error & { readonly visitBlock: VisitBlock };
+
+export const visitBlockedError = (visitBlock: VisitBlock, cause?: unknown): VisitBlockedError =>
+  Object.assign(
+    new Error(visitBlock === 'conflict' ? 'AP_SYNC_CONFLICT' : 'AP_SYNC_REJECTED', { cause }),
+    { visitBlock },
+  );
+
+export const isVisitBlockedError = (error: unknown): error is VisitBlockedError =>
+  error instanceof Error && 'visitBlock' in error;

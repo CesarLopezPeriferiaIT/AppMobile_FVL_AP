@@ -77,7 +77,10 @@ export type AuthServices = {
   // Renueva la sesión si hace falta y publica el resultado en el canal de sincronización.
   readonly syncSession: (current: SyncStatus) => Promise<SessionSyncOutcome>;
   // Ejecuta la tarea al volver la red o la app a primer plano (con espera mínima); devuelve cómo desuscribirse.
-  readonly onSyncTrigger: (task: (reason: SyncTriggerReason) => Promise<unknown>) => () => void;
+  readonly onSyncTrigger: (
+    task: (reason: SyncTriggerReason) => Promise<unknown>,
+    minIntervalMs?: number,
+  ) => () => void;
   // Envía la cola de salida con esta sesión; sin tokens no hay a nombre de quién enviar y devuelve null.
   readonly syncOutbox: () => Promise<OutboxCycleResult | null>;
   // Registra la instalación si aún no tiene API Key; sin red falla y el login lo reintenta.
@@ -222,11 +225,12 @@ export const createAuthServices = (deps: AuthServicesDeps): AuthServices => {
     httpClient,
     loadApSession: createApSessionClient(httpClient, refresh),
     syncSession,
-    onSyncTrigger: (task) =>
+    onSyncTrigger: (task, minIntervalMs) =>
       startThrottledSync({
         source: deps.syncTriggerSource ?? createDeviceSyncTriggerSource(),
         run: task,
         now,
+        minIntervalMs,
       }),
     syncOutbox,
     // La llave no sale de infraestructura: quien llama solo sabe si quedó registrada.
