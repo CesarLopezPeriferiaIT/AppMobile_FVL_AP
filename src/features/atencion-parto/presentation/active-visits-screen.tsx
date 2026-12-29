@@ -122,7 +122,13 @@ export function ActiveVisitsScreen({
 
   return (
     <ScrollView
-      contentContainerStyle={[styles.content, { paddingTop: insets.top + designTokens.space.md }]}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: insets.top + designTokens.space.md,
+          paddingBottom: insets.bottom + designTokens.space.lg,
+        },
+      ]}
     >
       <View style={styles.heading}>
         <Text style={styles.kicker}>ATENCIÓN AL PARTO</Text>
@@ -242,7 +248,6 @@ const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
     paddingHorizontal: designTokens.space.screen,
-    paddingBottom: designTokens.space.lg,
     gap: designTokens.space.md,
     backgroundColor: colors.background,
   },
