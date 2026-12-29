@@ -35,8 +35,8 @@ import { colors, designTokens } from '../../../core/theme';
 import type { Capture, ScreenId, Visit } from '../domain/visit';
 import { INTAKE_FLOW } from '../domain/intake-flow';
 import { isVisitLocked, laborPhase } from '../domain/visit';
-import { activeParameters } from '../infrastructure/active-parameters';
 import { HOSPITAL_PADRINO } from '../domain/hospital-padrino';
+import { activeParameters } from '../infrastructure/active-parameters';
 import {
   ContraceptionScreen,
   DischargeScreen,
@@ -356,6 +356,7 @@ export function VisitScreen({
     ? INTAKE_FLOW.indexOf(displayedScreen as (typeof INTAKE_FLOW)[number])
     : -1;
   const reviewing = Boolean(reviewScreen);
+  const showNoEligible = Boolean(visit?.completed && noEligible && !reviewing);
   const editingPrevious = Boolean(
     reviewing &&
     visit &&
@@ -493,15 +494,17 @@ export function VisitScreen({
           <Button onPress={() => router.push('/atencion-parto/modulos')} disabled={busy}>
             Módulos clínicos
           </Button> */}
-      <Button
-        icon="phone"
-        textColor={colors.critical}
-        disabled={busy}
-        testID="ap-open-padrino"
-        onPress={() => setPadrinoOpen(true)}
-      >
-        Llamar a Hospital Padrino
-      </Button>
+      {showNoEligible ? null : (
+        <Button
+          icon="phone"
+          textColor={colors.critical}
+          disabled={busy}
+          testID="ap-open-padrino"
+          onPress={() => setPadrinoOpen(true)}
+        >
+          Llamar a Hospital Padrino
+        </Button>
+      )}
       {padrinoOpen ? (
         <PadrinoPanel
           visit={visit}
@@ -771,7 +774,7 @@ export function VisitScreen({
             closeObservation={() => void closeCurrent({ kind: 'observation' })}
           />
         ))}
-      {visit?.completed && noEligible && !reviewing ? (
+      {showNoEligible ? (
         <View style={styles.resultCard}>
           <Text style={styles.resultText}>
             Resultado: No elegible. Al tocar «Entendido», el registro se cierra y sale de la lista
