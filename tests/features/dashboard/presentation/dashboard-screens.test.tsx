@@ -9,7 +9,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { renderRouter } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 import type { ReactElement } from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import {
@@ -182,6 +182,29 @@ describe('DashboardTabs', () => {
     }
     expect(screen.getByText('Atención de Parto App')).toBeTruthy();
   });
+
+  it.each([0, 48])(
+    'keeps the tabs above the system buttons of the phone (%i of bottom inset)',
+    async (bottom) => {
+      const metrics = {
+        frame: { x: 0, y: 0, width: 360, height: 800 },
+        insets: { top: 24, right: 0, bottom, left: 0 },
+      };
+      const Layout = () => (
+        <SafeAreaProvider initialMetrics={metrics}>
+          <DashboardTabs />
+        </SafeAreaProvider>
+      );
+      await renderRouter({ ...routes, 'dashboard/_layout': Layout }, { initialUrl: '/dashboard' });
+      let node = screen.getByLabelText('Inicio').parent;
+      while (node && StyleSheet.flatten(node.props.style)?.paddingBottom === undefined)
+        node = node.parent;
+      const bar = StyleSheet.flatten(node?.props.style);
+      // El área de íconos y nombres conserva sus 72 de alto, sin importar el espacio del sistema.
+      expect(bar.paddingBottom).toBe(bottom);
+      expect(Number(bar.height) - bottom).toBe(72);
+    },
+  );
 
   it('moves to the information tab and shows the logout there', async () => {
     await renderRouter(routes, { initialUrl: '/dashboard' });

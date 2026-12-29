@@ -21,6 +21,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Keyboard,
+  Linking,
   ScrollView,
   StyleSheet,
   View,
@@ -35,6 +36,7 @@ import type { Capture, ScreenId, Visit } from '../domain/visit';
 import { INTAKE_FLOW } from '../domain/intake-flow';
 import { isVisitLocked, laborPhase } from '../domain/visit';
 import { activeParameters } from '../infrastructure/active-parameters';
+import { HOSPITAL_PADRINO } from '../domain/hospital-padrino';
 import {
   ContraceptionScreen,
   DischargeScreen,
@@ -230,6 +232,15 @@ export function VisitScreen({
     } finally {
       saving.current = false;
       setBusy(false);
+    }
+  }
+
+  /** Solo abre el marcador con el número listo: no llama por su cuenta ni cierra la visita. */
+  async function callHospitalPadrino() {
+    try {
+      await Linking.openURL(HOSPITAL_PADRINO.dialUrl);
+    } catch {
+      setMessage(`No se pudo abrir el teléfono. Marque ${HOSPITAL_PADRINO.phone} manualmente.`);
     }
   }
 
@@ -767,6 +778,19 @@ export function VisitScreen({
             de visitas activas.
           </Text>
           <Button
+            variant="emergency"
+            icon="phone"
+            testID="ap-no-eligible-call"
+            onPress={() => {
+              void callHospitalPadrino();
+            }}
+          >
+            Llamar a Hospital Padrino
+          </Button>
+          <Text style={styles.contactNumber} selectable testID="ap-no-eligible-phone">
+            {HOSPITAL_PADRINO.phone}
+          </Text>
+          <Button
             mode="contained"
             disabled={busy}
             testID="ap-no-eligible-understood"
@@ -940,6 +964,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: designTokens.border.thin,
     borderColor: colors.border,
+  },
+  contactNumber: {
+    color: colors.text,
+    fontFamily: designTokens.typography.bodyBold,
+    fontSize: designTokens.typography.bodySize,
+    lineHeight: designTokens.typography.bodyLine,
+    textAlign: 'center',
   },
   resultText: {
     color: colors.text,
