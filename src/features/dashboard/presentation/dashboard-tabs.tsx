@@ -9,6 +9,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Stack, Tabs } from 'expo-router';
 import type { ComponentProps, ReactElement } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, designTokens } from '../../../core/theme';
 
@@ -27,7 +28,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: designTokens.radius.inner,
     borderTopRightRadius: designTokens.radius.inner,
     borderTopWidth: designTokens.border.none,
-    height: designTokens.control.tabBar,
     elevation: designTokens.elevation.bar,
   },
   tabLabel: {
@@ -42,38 +42,43 @@ const styles = StyleSheet.create({
   },
 });
 
-export const DashboardTabs = (): ReactElement => (
-  <>
-    <Stack.Screen options={{ statusBarStyle: 'dark' }} />
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.text,
-        tabBarStyle: styles.tabBar,
-        tabBarLabelStyle: styles.tabLabel,
-        tabBarItemStyle: { minHeight: designTokens.control.minHeight },
-      }}
-    >
-      {TABS.map((tab) => (
-        <Tabs.Screen
-          key={tab.name}
-          name={tab.name}
-          options={{
-            title: tab.title,
-            tabBarAccessibilityLabel: tab.title,
-            tabBarIcon: ({ focused, size }) => (
-              <View style={styles.iconSlot}>
-                <MaterialCommunityIcons
-                  name={tab.icon}
-                  size={size}
-                  color={focused ? colors.primary : colors.text}
-                />
-              </View>
-            ),
-          }}
-        />
-      ))}
-    </Tabs>
-  </>
-);
+export const DashboardTabs = (): ReactElement => {
+  const { bottom } = useSafeAreaInsets();
+  // Con altura fija, el navegador no suma el espacio de los botones o gestos del celular.
+  const tabBarStyle = [styles.tabBar, { height: designTokens.control.tabBar + bottom }];
+  return (
+    <>
+      <Stack.Screen options={{ statusBarStyle: 'dark' }} />
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          tabBarActiveTintColor: colors.primary,
+          tabBarInactiveTintColor: colors.text,
+          tabBarStyle,
+          tabBarLabelStyle: styles.tabLabel,
+          tabBarItemStyle: { minHeight: designTokens.control.minHeight },
+        }}
+      >
+        {TABS.map((tab) => (
+          <Tabs.Screen
+            key={tab.name}
+            name={tab.name}
+            options={{
+              title: tab.title,
+              tabBarAccessibilityLabel: tab.title,
+              tabBarIcon: ({ focused, size }) => (
+                <View style={styles.iconSlot}>
+                  <MaterialCommunityIcons
+                    name={tab.icon}
+                    size={size}
+                    color={focused ? colors.primary : colors.text}
+                  />
+                </View>
+              ),
+            }}
+          />
+        ))}
+      </Tabs>
+    </>
+  );
+};
