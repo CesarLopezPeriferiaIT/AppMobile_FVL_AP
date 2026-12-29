@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { Alert, Linking } from 'react-native';
 import { createRulesAdapter } from '../../../../src/features/atencion-parto/infrastructure/rules-adapter';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router, usePreventRemove } from 'expo-router';
@@ -272,6 +272,47 @@ it('reevaluates eligibility instead of returning to the old cursor when a correc
   await screen.findByTestId('ap-no-eligible-understood');
   expect(screen.queryByTestId('ap-tas-input')).toBeNull();
   expect(owner.save.mock.calls[0][2]).toBe('P-01');
+});
+
+const notEligible = {
+  screen: 'P-01' as const,
+  completed: true,
+  eligible: false,
+  fields: { ...savedFields, eg_semanas: 35 },
+};
+
+it('opens the phone with the Hospital Padrino number without closing a non eligible visit', async () => {
+  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  try {
+    const owner = build(notEligible);
+    await render(<VisitScreen open={owner.open} />);
+    const call = await screen.findByTestId('ap-no-eligible-call');
+    expect(screen.getByText('Llamar a Hospital Padrino')).toBeTruthy();
+    expect(screen.getByText('(+57) 602 331 9090')).toBeTruthy();
+    await fireEvent.press(call);
+    expect(openURL).toHaveBeenCalledWith('tel:+576023319090');
+    expect(owner.visit.closed).toBe(false);
+    expect(screen.getByTestId('ap-no-eligible-understood')).toBeTruthy();
+  } finally {
+    openURL.mockRestore();
+  }
+});
+
+it('asks to dial by hand when the phone cannot be opened', async () => {
+  const openURL = jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no dialer'));
+  try {
+    await render(<VisitScreen open={build(notEligible).open} />);
+    await fireEvent.press(await screen.findByTestId('ap-no-eligible-call'));
+    await screen.findByText('No se pudo abrir el teléfono. Marque (+57) 602 331 9090 manualmente.');
+  } finally {
+    openURL.mockRestore();
+  }
+});
+
+it('does not offer the call when the patient is eligible', async () => {
+  await render(<VisitScreen open={build().open} />);
+  await screen.findByTestId('ap-temperatura-input');
+  expect(screen.queryByTestId('ap-no-eligible-call')).toBeNull();
 });
 
 it('returns to Inicio without saving or closing an active visit', async () => {
